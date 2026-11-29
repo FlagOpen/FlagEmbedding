@@ -171,10 +171,16 @@ class BaseReranker(AbsReranker):
                 ).to(device)
                 scores = self.model(**test_inputs_batch, return_dict=True).logits.view(-1, ).float()
                 flag = True
-            except RuntimeError as e:
-                batch_size = batch_size * 3 // 4
-            except torch.cuda.OutOfMemoryError as e:
-                batch_size = batch_size * 3 // 4
+            except (RuntimeError, torch.cuda.OutOfMemoryError):
+                # Shrinking the batch cannot help once it is a single sequence:
+                # the memory is driven by that sequence's length, not by how
+                # many sequences there are. Without this guard the loop shrinks
+                # the batch to zero, then the padding call fails on the empty
+                # batch with an AttributeError that is not caught here, and
+                # that error replaces the real OutOfMemoryError.
+                if batch_size <= 1:
+                    raise
+                batch_size = max(1, batch_size * 3 // 4)
 
         all_scores = []
         for start_index in tqdm(range(0, len(all_inputs_sorted), batch_size), desc="Compute Scores",
