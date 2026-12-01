@@ -142,7 +142,9 @@ Here are some import arguments:
 - **`token`**: The token to use when accessing the model.
 - **`train_data`**: One or more paths to training data. `query: str`, `pos: List[str]`, `neg: List[str]` are required in the training data. Argument type: multiple.
 - **`cache_path`**: Where do you want to store the cached data.
-- **`train_group_size`**: (No metadata provided)
+- **`train_group_size`**: Passages sampled per query (default `8`). At the configured size,
+  each group contains one positive and `train_group_size - 1` sampled negatives.
+  With `same_dataset_within_batch`, the dataset type or a dataset-specific group size can override this value.
 - **`query_max_len`**: The maximum total input sequence length after tokenization for passage. Sequences longer than this will be truncated.
 - **`passage_max_len`**: The maximum total input sequence length after tokenization for passage. Sequences longer than this will be truncated.
 - **`pad_to_multiple_of`**: If set will pad the sequence to be a multiple of the provided value.
@@ -156,7 +158,11 @@ Here are some import arguments:
 - **`same_dataset_within_batch`**: All samples in the same batch comes from the same dataset.
 - **`small_threshold`**: The threshold of small dataset. All small dataset in the same directory will be merged into one dataset.
 - **`drop_threshold`**: The threshold for dropping merged small dataset. If the number of examples in the merged small dataset is less than this threshold, it will be dropped.
-- **`negatives_cross_device`**: Share negatives across devices.
+- **`negatives_cross_device`**: By default (`False`), in-batch negatives come from
+  the local device. Enable this flag during distributed training to also use passages
+  from other devices. When in-batch negatives are disabled for a batch, each query uses
+  only its own passage group. With BGE-M3 unified fine-tuning, cross-device negatives
+  apply only to the dense loss.
 - **`temperature`**: Temperature used for similarity score.
 - **`fix_position_embedding`**: Freeze the parameters of position embeddings.
 - **`sentence_pooling_method`**: The pooling method. Available options: cls, mean, last_token. Default: cls.

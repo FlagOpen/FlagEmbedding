@@ -54,7 +54,10 @@ class AbsEmbedderDataArguments:
     cache_path: Optional[str] = field(
         default=None, metadata={"help": "Where do you want to store the cached data"}
     )
-    train_group_size: int = field(default=8)
+    train_group_size: int = field(
+        default=8,
+        metadata={"help": "Passages sampled per query, including one positive and the remaining negatives."}
+    )
 
     query_max_len: int = field(
         default=32,
@@ -132,7 +135,10 @@ class AbsEmbedderDataArguments:
 
 @dataclass
 class AbsEmbedderTrainingArguments(TrainingArguments):
-    negatives_cross_device: bool = field(default=False, metadata={"help": "share negatives across devices"})
+    negatives_cross_device: bool = field(
+        default=False,
+        metadata={"help": "Include in-batch negatives from other devices during distributed training."}
+    )
     temperature: Optional[float] = field(default=0.02, metadata={"help": "temperature used for similarity score"})
     fix_position_embedding: bool = field(default=False, metadata={"help": "Freeze the parameters of position embeddings"})
     sentence_pooling_method: str = field(default='cls', metadata={"help": "the pooling method. Available options: cls, mean, last_token. Default: cls", "choices": ['cls', 'mean', 'last_token']})
