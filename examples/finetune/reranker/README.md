@@ -130,9 +130,7 @@ Here are some import arguments:
 - **`train_data`**: One or more paths to training data. `query: str`, `pos: List[str]`, `neg: List[str]` are required in the training data. Default: None
 - **`cache_path`**: Where do you want to store the cached data. Default: None
 - **`train_group_size`**: Default: 8
-- **`query_max_len`**: The maximum total input sequence length after tokenization for passage. Sequences longer than this will be truncated. Default: 32
-- **`passage_max_len`**: The maximum total input sequence length after tokenization for passage. Sequences longer than this will be truncated. Default: 128
-- **`max_len`**: The maximum total input sequence length after tokenization. Sequences longer than this will be truncated. Default: 512
+- **`query_max_len`** and **`passage_max_len`** set the query and passage token budgets. They default to 32 and 128, respectively.
 - **`pad_to_multiple_of`**: If set, will pad the sequence to be a multiple of the provided value. Default: None
 - **`max_example_num_per_dataset`**: The max number of examples for each dataset. Default: 100000000
 - **`query_instruction_for_rerank`**: Instruction for query. Default: None
@@ -144,6 +142,10 @@ Here are some import arguments:
 - **`sep_token`**: The separator token for LLM reranker to discriminate between query and passage. Default: '\n'
 
 ### (1) standard model
+
+The encoder-only trainer truncates each input separately, then shortens the passage as needed so the query, passage, and special tokens fit within `query_max_len + passage_max_len`.
+The 512 + 512 settings below allow up to 1,024 tokens per pair with `BAAI/bge-reranker-v2-m3`, whose tokenizer supports 8,192 tokens.
+For `BAAI/bge-reranker-large`, use `--query_max_len 256 --passage_max_len 256` to fit its 512-token limit.
 
 ```shell
 torchrun --nproc_per_node 2 \

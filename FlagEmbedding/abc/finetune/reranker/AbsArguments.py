@@ -67,21 +67,21 @@ class AbsRerankerDataArguments:
     query_max_len: int = field(
         default=32,
         metadata={
-            "help": "The maximum total input sequence length after tokenization for passage. Sequences longer than this will be truncated."
+            "help": "Query token budget. For encoder-only training, the pair length limit is query_max_len + passage_max_len."
         },
     )
 
     passage_max_len: int = field(
         default=128,
         metadata={
-            "help": "The maximum total input sequence length after tokenization for passage. Sequences longer than this will be truncated."
+            "help": "Passage token budget. For encoder-only training, the pair length limit is query_max_len + passage_max_len."
         },
     )
 
     max_len: int = field(
         default=512,
         metadata={
-            "help": "The maximum total input sequence length after tokenization. Sequences longer than this will be truncated."
+            "help": "For encoder-only training, set the pair length limit with query_max_len and passage_max_len."
         },
     )
 
