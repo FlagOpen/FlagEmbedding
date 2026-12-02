@@ -103,14 +103,14 @@ class MTEBEvalRunner(AbsEvalRunner):
         """
         all_results = 0
         all_results_num = 0
-        cqa_results = 0
-        cqa_results_num = 0
 
         new_results = {}
         for task_type in tasks_results.keys():
             new_results[task_type] = {}
             tmp_results = 0
             tmp_results_num = 0
+            cqa_results = 0
+            cqa_results_num = 0
             for task_name in tasks_results[task_type].keys():
                 if "CQADupstack" in task_name:
                     cqa_results += tasks_results[task_type][task_name]
