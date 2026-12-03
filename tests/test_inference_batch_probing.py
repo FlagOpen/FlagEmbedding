@@ -13,16 +13,20 @@ The fixed policy (helpers in ``FlagEmbedding/inference/utils.py``):
     below 1, so it never reaches 0;
   * non-positive caller-supplied batch sizes are rejected with ValueError.
 
-These tests are torch-free: the helpers module is loaded directly from its
-file path (importing the ``FlagEmbedding`` package itself needs torch), and
-the inference source files are checked with the ``ast`` module, mirroring the
-repro approach from the issue.
+The helpers module is loaded directly from its file path (importing the
+``FlagEmbedding`` package itself pulls in the full model stack), and the
+inference source files are checked with the ``ast`` module, mirroring the
+repro approach from the issue. The typed-OOM regression tests use the real
+``torch.cuda.OutOfMemoryError``, matching the ``isinstance`` check under
+test.
 """
 
 import ast
 import importlib.util
 import os
 import unittest
+
+import torch
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO_ROOT = os.path.dirname(HERE)
@@ -54,14 +58,6 @@ def _load_utils():
 
 
 utils = _load_utils()
-
-
-class OutOfMemoryError(RuntimeError):
-    """Stand-in for ``torch.cuda.OutOfMemoryError``: same type name, no torch.
-
-    Lets the regression tests below raise a *typed* OOM error the way the
-    reviewer of PR #1608 did, while keeping this file torch-free.
-    """
 
 
 def _probe_handlers(tree):
@@ -190,7 +186,7 @@ class TypedOOMRegressionTests(unittest.TestCase):
     be treated as OOM, so probing retries at a smaller batch size."""
 
     def test_typed_oom_with_non_oom_message_is_detected(self):
-        err = OutOfMemoryError("allocator exhausted")
+        err = torch.cuda.OutOfMemoryError("allocator exhausted")
         self.assertNotIn("out of memory", str(err).lower())
         self.assertNotIn("not enough memory", str(err).lower())
         self.assertTrue(utils.is_oom_error(err))
@@ -201,7 +197,7 @@ class TypedOOMRegressionTests(unittest.TestCase):
         def encode(batch):
             attempts.append(len(batch))
             if len(batch) > 1:
-                raise OutOfMemoryError("allocator exhausted")
+                raise torch.cuda.OutOfMemoryError("allocator exhausted")
             return [[float(len(text))] for text in batch]
 
         pending = ["aa", "bbbb"]
@@ -220,14 +216,14 @@ class TypedOOMRegressionTests(unittest.TestCase):
         self.assertEqual(embeddings, [[2.0], [4.0]], "both embeddings must be returned")
 
     def test_typed_oom_at_single_sample_reraises_original_error(self):
-        oom = OutOfMemoryError("allocator exhausted")
+        oom = torch.cuda.OutOfMemoryError("allocator exhausted")
         sizes = []
 
         def trial(bs):
             sizes.append(bs)
             raise oom
 
-        with self.assertRaises(OutOfMemoryError) as ctx:
+        with self.assertRaises(torch.cuda.OutOfMemoryError) as ctx:
             FixedLoopSemanticsTests.run_probe(2, trial)
         self.assertIs(ctx.exception, oom)
         self.assertEqual(sizes, [2, 1], "must stop after the single-sample attempt, never 0")

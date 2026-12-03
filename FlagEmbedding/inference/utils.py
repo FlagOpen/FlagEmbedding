@@ -13,18 +13,20 @@ and retry. The helpers here implement the policy for that loop:
 
 from typing import Union
 
+import torch
+
 
 def is_oom_error(error: BaseException) -> bool:
     """Return True if *error* is an out-of-memory failure.
 
     Matches ``torch.cuda.OutOfMemoryError`` (a ``RuntimeError`` subclass) by
-    type name, so a typed OOM whose message does not mention memory -- e.g.
-    "allocator exhausted" -- is still recognised; the name check keeps this
-    module importable without torch. Also matches allocator messages such
-    as "CUDA out of memory" or the CPU allocator's "not enough memory"
-    errors via the message text.
+    type, via the isinstance check proposed in review: a typed OOM whose
+    message does not mention memory -- e.g. "allocator exhausted" -- is
+    still recognised. Also matches allocator messages such as "CUDA out of
+    memory" or the CPU allocator's "not enough memory" errors via the
+    message text.
     """
-    if type(error).__name__ == "OutOfMemoryError":
+    if isinstance(error, getattr(torch.cuda, "OutOfMemoryError", ())):
         return True
     message = str(error).lower()
     return "out of memory" in message or "not enough memory" in message
