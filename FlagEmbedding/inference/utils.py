@@ -17,10 +17,15 @@ from typing import Union
 def is_oom_error(error: BaseException) -> bool:
     """Return True if *error* is an out-of-memory failure.
 
-    Matches ``torch.cuda.OutOfMemoryError`` (a ``RuntimeError`` subclass) via
-    its message, as well as allocator messages such as "CUDA out of memory"
-    or the CPU allocator's "not enough memory" errors.
+    Matches ``torch.cuda.OutOfMemoryError`` (a ``RuntimeError`` subclass) by
+    type name, so a typed OOM whose message does not mention memory -- e.g.
+    "allocator exhausted" -- is still recognised; the name check keeps this
+    module importable without torch. Also matches allocator messages such
+    as "CUDA out of memory" or the CPU allocator's "not enough memory"
+    errors via the message text.
     """
+    if type(error).__name__ == "OutOfMemoryError":
+        return True
     message = str(error).lower()
     return "out of memory" in message or "not enough memory" in message
 

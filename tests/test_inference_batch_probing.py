@@ -56,6 +56,14 @@ def _load_utils():
 utils = _load_utils()
 
 
+class OutOfMemoryError(RuntimeError):
+    """Stand-in for ``torch.cuda.OutOfMemoryError``: same type name, no torch.
+
+    Lets the regression tests below raise a *typed* OOM error the way the
+    reviewer of PR #1608 did, while keeping this file torch-free.
+    """
+
+
 def _probe_handlers(tree):
     """Yield ``except RuntimeError`` handlers that adjust ``batch_size``."""
     for node in ast.walk(tree):
@@ -173,6 +181,56 @@ class FixedLoopSemanticsTests(unittest.TestCase):
             self.run_probe(2, trial)
         self.assertIs(ctx.exception, oom)
         self.assertEqual(sizes, [2, 1], "must stop after single-sample attempt, never 0")
+
+
+class TypedOOMRegressionTests(unittest.TestCase):
+    """Regression tests for the PR #1608 review: a typed
+    ``torch.cuda.OutOfMemoryError`` whose message does not contain
+    "out of memory" (the reviewer's case: "allocator exhausted") must still
+    be treated as OOM, so probing retries at a smaller batch size."""
+
+    def test_typed_oom_with_non_oom_message_is_detected(self):
+        err = OutOfMemoryError("allocator exhausted")
+        self.assertNotIn("out of memory", str(err).lower())
+        self.assertNotIn("not enough memory", str(err).lower())
+        self.assertTrue(utils.is_oom_error(err))
+
+    def test_typed_oom_probe_retries_at_size_one_and_returns_all_embeddings(self):
+        attempts = []
+
+        def encode(batch):
+            attempts.append(len(batch))
+            if len(batch) > 1:
+                raise OutOfMemoryError("allocator exhausted")
+            return [[float(len(text))] for text in batch]
+
+        pending = ["aa", "bbbb"]
+        batch_size = 2
+        embeddings = []
+        while pending:
+            try:
+                embeddings.extend(encode(pending[:batch_size]))
+                pending = pending[batch_size:]
+            except RuntimeError as e:
+                if not utils.is_oom_error(e):
+                    raise
+                batch_size = utils.shrink_batch_size_on_oom(batch_size, e)
+
+        self.assertEqual(attempts, [2, 1, 1], "must retry at size 1 after the typed OOM at size 2")
+        self.assertEqual(embeddings, [[2.0], [4.0]], "both embeddings must be returned")
+
+    def test_typed_oom_at_single_sample_reraises_original_error(self):
+        oom = OutOfMemoryError("allocator exhausted")
+        sizes = []
+
+        def trial(bs):
+            sizes.append(bs)
+            raise oom
+
+        with self.assertRaises(OutOfMemoryError) as ctx:
+            FixedLoopSemanticsTests.run_probe(2, trial)
+        self.assertIs(ctx.exception, oom)
+        self.assertEqual(sizes, [2, 1], "must stop after the single-sample attempt, never 0")
 
 
 class ProbeSiteStructureTests(unittest.TestCase):
