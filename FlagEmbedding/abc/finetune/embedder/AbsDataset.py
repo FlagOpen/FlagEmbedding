@@ -438,6 +438,26 @@ class AbsEmbedderSameDatasetTrainDataset(AbsEmbedderTrainDataset):
                 return self.args.train_group_size, None
         return self.args.train_group_size, None
 
+    def _add_query_instruction(self, batch_raw_data, i: int, text: str) -> str:
+        """Add the query instruction to a text, as :class:`AbsEmbedderTrainDataset` does: only when
+        :attr:`query_instruction_for_retrieval` is set, and a ``prompt`` of the data replaces it.
+
+        Args:
+            batch_raw_data (datasets.Dataset): One batch of raw data.
+            i (int): Index of the sample in the batch.
+            text (str): The text to add the instruction to.
+
+        Returns:
+            str: The text with the instruction, or unchanged without an instruction.
+        """
+        if self.args.query_instruction_for_retrieval is None:
+            return text
+        instruction = (
+            batch_raw_data['prompt'][i] if 'prompt' in batch_raw_data
+            else self.args.query_instruction_for_retrieval
+        )
+        return self.args.query_instruction_format.format(instruction, text)
+
     def _create_batch_data(self, batch_raw_data):
         """Create a comple batch of data with queries, documents and teacher scores.
 
@@ -457,12 +477,7 @@ class AbsEmbedderSameDatasetTrainDataset(AbsEmbedderTrainDataset):
             if data_type is not None:
                 assert batch_raw_data['type'][i] == data_type, f"Data type is not consistent in the same batch"
 
-            queries.append(
-                self.args.query_instruction_format.format(
-                    batch_raw_data['prompt'][i] if 'prompt' in batch_raw_data else self.args.query_instruction_for_retrieval,
-                    batch_raw_data['query'][i]
-                )
-            )
+            queries.append(self._add_query_instruction(batch_raw_data, i, batch_raw_data['query'][i]))
             tmp_passages = []
             pos_idx = random.choice(list(range(len(batch_raw_data['pos'][i]))))
             pos = self._shuffle_text(batch_raw_data['pos'][i][pos_idx])
@@ -488,10 +503,7 @@ class AbsEmbedderSameDatasetTrainDataset(AbsEmbedderTrainDataset):
 
             if data_type is not None and data_type in ['symmetric_sts', 'symmetric_clustering']:
                 tmp_passages = [
-                    self.args.query_instruction_format.format(
-                        batch_raw_data['prompt'][i] if 'prompt' in batch_raw_data else self.args.query_instruction_for_retrieval,
-                        p
-                    ) for p in tmp_passages
+                    self._add_query_instruction(batch_raw_data, i, p) for p in tmp_passages
                 ]
             else:
                 if self.args.passage_instruction_for_retrieval is not None:
