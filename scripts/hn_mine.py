@@ -1,5 +1,6 @@
 import json
 import random
+from collections import defaultdict
 import numpy as np
 from tqdm import tqdm
 from typing import Optional
@@ -147,6 +148,7 @@ def find_knn_neg(
     corpus = []
     queries = []
     train_data = []
+    positives_by_query = defaultdict(set)
     for line in open(input_file):
         line = json.loads(line.strip())
         train_data.append(line)
@@ -154,6 +156,7 @@ def find_knn_neg(
         if 'neg' in line:
             corpus.extend(line['neg'])
         queries.append(line['query'])
+        positives_by_query[line['query']].update(line['pos'])
 
     if candidate_pool is not None:
         if not isinstance(candidate_pool, list):
@@ -184,19 +187,25 @@ def find_knn_neg(
         filtered_inx = []
         for inx in inxs:
             if inx == -1: break
-            if corpus[inx] not in data['pos'] and corpus[inx] != query:
+            if corpus[inx] not in positives_by_query[query] and corpus[inx] != query:
                 filtered_inx.append(inx)
 
         if len(filtered_inx) > negative_number:
             filtered_inx = random.sample(filtered_inx, negative_number)
         data['neg'] = [corpus[inx] for inx in filtered_inx]
 
+        if len(data['neg']) < negative_number:
+            missing = negative_number - len(data['neg'])
+            excluded = positives_by_query[query].union(data['neg'], [query])
+            # Oversample by the excluded count to avoid scanning the full corpus per query.
+            samples = random.sample(corpus, min(len(corpus), missing + len(excluded)))
+            eligible = [sent for sent in samples if sent not in excluded]
+            if len(eligible) < missing:
+                raise ValueError(f"Not enough distinct negatives for query {query!r}")
+            data['neg'].extend(eligible[:missing])
+
     with open(output_file, 'w') as f:
         for data in train_data:
-            if len(data['neg']) < negative_number:
-                samples = random.sample(corpus, negative_number - len(data['neg']) + len(data['pos']))
-                samples = [sent for sent in samples if sent not in data['pos']]
-                data['neg'].extend(samples[: negative_number - len(data['neg'])])
             f.write(json.dumps(data, ensure_ascii=False) + '\n')
 
 
