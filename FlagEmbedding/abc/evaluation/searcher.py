@@ -1,9 +1,12 @@
 """
 Adapted from https://github.com/AIR-Bench/AIR-Bench/blob/0.1.0/air_benchmark/evaluation_utils/searcher.py
 """
-import os
-import logging
 import gc
+import hashlib
+import json
+import logging
+import os
+import tempfile
 import torch
 import numpy as np
 from typing import Any, Dict, Optional
@@ -118,27 +121,44 @@ class EvalDenseRetriever(EvalRetriever):
             queries_ids.append(qid)
             queries_texts.append(query)
 
+        corpus_emb = None
+        cache_path = None
         if corpus_embd_save_dir is not None:
-            if os.path.exists(os.path.join(corpus_embd_save_dir, "doc.npy")) and not self.overwrite:
-                corpus_emb = np.load(os.path.join(corpus_embd_save_dir, "doc.npy"))
-            else:
-                corpus_emb = self.embedder.encode_corpus(corpus_texts, **kwargs)
-        else:
+            # Include order: the search index returns row positions, not document IDs.
+            # A legacy doc.npy has no corpus identity and cannot be validated.
+            cache_path = os.path.join(corpus_embd_save_dir, "doc.npz")
+            digest = hashlib.sha256()
+            for docid, text in zip(corpus_ids, corpus_texts):
+                digest.update(json.dumps([docid, text]).encode("ascii"))
+                digest.update(b"\n")
+            corpus_digest = digest.hexdigest()
+            if not self.overwrite and os.path.isfile(cache_path):
+                with np.load(cache_path, allow_pickle=False) as cached:
+                    if cached["corpus_digest"].item() == corpus_digest:
+                        corpus_emb = cached["embeddings"]
+
+        if corpus_emb is None:
             corpus_emb = self.embedder.encode_corpus(corpus_texts, **kwargs)
+            # M3Embedder returns dense vectors alongside other representations.
+            if isinstance(corpus_emb, dict):
+                corpus_emb = corpus_emb["dense_vecs"]
+            if cache_path is not None:
+                os.makedirs(corpus_embd_save_dir, exist_ok=True)
+                # Publish the vectors and their identity as a single cache entry.
+                with tempfile.NamedTemporaryFile(dir=corpus_embd_save_dir, delete=False) as tmp:
+                    tmp_path = tmp.name
+                try:
+                    with open(tmp_path, "wb") as cache_file:
+                        np.savez(cache_file, embeddings=corpus_emb, corpus_digest=corpus_digest)
+                    os.replace(tmp_path, cache_path)
+                finally:
+                    if os.path.exists(tmp_path):
+                        os.unlink(tmp_path)
 
         queries_emb = self.embedder.encode_queries(queries_texts, **kwargs)
-
-        # check if the embeddings are in dictionary format: M3Embedder
-        if isinstance(corpus_emb, dict):
-            corpus_emb = corpus_emb["dense_vecs"]
         if isinstance(queries_emb, dict):
             queries_emb = queries_emb["dense_vecs"]
-        
-        if corpus_embd_save_dir is not None and \
-            (not os.path.exists(os.path.join(corpus_embd_save_dir, "doc.npy")) or self.overwrite):
-            os.makedirs(corpus_embd_save_dir, exist_ok=True)
-            np.save(os.path.join(corpus_embd_save_dir, "doc.npy"), corpus_emb)
-        
+
         gc.collect()
         torch.cuda.empty_cache()
 
