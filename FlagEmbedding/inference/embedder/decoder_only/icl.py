@@ -129,7 +129,29 @@ class ICLLLMEmbedder(AbsEmbedder):
     
     def __del__(self):
         self.stop_self_pool()
-        self.stop_self_query_pool()
+
+    def stop_self_pool(self):
+        """Stop both the corpus pool and the query pool.
+
+        Queries are encoded by a separate pool (:attr:`query_pool`), so stopping only the corpus pool would leave
+        the query workers alive, holding a copy of the model on every device.
+        """
+        super().stop_self_pool()
+        if getattr(self, "query_pool", None) is not None:
+            self.stop_self_query_pool()
+
+    def _get_query_state(self) -> dict:
+        """The attributes that decide how queries are formatted.
+
+        The query workers receive a pickled copy of the embedder when the pool starts, so these are sent with every
+        chunk to keep the workers in sync with later changes (e.g. a new instruction or new examples).
+        """
+        return {
+            "prefix": self.prefix,
+            "suffix": self.suffix,
+            "query_instruction_for_retrieval": self.query_instruction_for_retrieval,
+            "query_instruction_format": self.query_instruction_format,
+        }
 
     def set_examples(self, examples_for_task: Optional[List[dict]] = None):
         """Set the prefix to the provided examples.
@@ -227,7 +249,8 @@ class ICLLLMEmbedder(AbsEmbedder):
                 **kwargs
             )
 
-        self.stop_self_pool()
+        # only stop the corpus pool here, the query pool is reused
+        AbsEmbedder.stop_self_pool(self)
         if self.query_pool is None:
             self.query_pool = self.start_multi_process_pool(ICLLLMEmbedder._encode_queries_multi_process_worker)
         embeddings = self.encode_multi_process(
@@ -236,6 +259,7 @@ class ICLLLMEmbedder(AbsEmbedder):
             batch_size=batch_size,
             max_length=max_length,
             convert_to_numpy=convert_to_numpy,
+            _icl_query_state=self._get_query_state(),
             **kwargs
         )
         return embeddings
@@ -310,6 +334,9 @@ class ICLLLMEmbedder(AbsEmbedder):
                 chunk_id, sentences, kwargs = (
                     input_queue.get()
                 )
+                # apply the caller's current instruction / examples to this worker's copy of the embedder
+                for k, v in kwargs.pop("_icl_query_state", {}).items():
+                    setattr(model, k, v)
                 embeddings = model.encode_queries_single_device(
                     sentences,
                     device=target_device,
