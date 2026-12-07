@@ -17,7 +17,9 @@ class MTEBEvalDenseRetriever(EvalDenseRetriever):
         Args:
             examples_for_task (Optional[List[dict]], optional): Examples for the task. Defaults to None.
         """
-        self.embedder.set_examples(examples_for_task)
+        # only in-context-learning embedders (e.g. ICLLLMEmbedder) use examples
+        if hasattr(self.embedder, "set_examples"):
+            self.embedder.set_examples(examples_for_task)
 
     def set_instruction(self, instruction: Optional[str] = None):
         """Set the instruction to use for the embedding model.

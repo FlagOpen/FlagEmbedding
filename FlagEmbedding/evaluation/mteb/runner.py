@@ -49,6 +49,21 @@ class MTEBEvalRunner(AbsEvalRunner):
             reranker = MTEBEvalReranker(reranker, rerank_top_k=self.eval_args.rerank_top_k)
         return retriever, reranker
 
+    def load_task_examples(self, task_name: str):
+        """Load the few-shot examples of a task from ``examples_path``.
+
+        Args:
+            task_name (str): Name of the MTEB task.
+
+        Returns:
+            Optional[List[dict]]: The examples in ``<examples_path>/<task_name>.json``, or ``None`` if there are none.
+        """
+        examples_file = os.path.join(self.eval_args.examples_path, task_name + '.json')
+        if not os.path.exists(examples_file):
+            return None
+        with open(examples_file, 'r', encoding='utf-8') as f:
+            return json.load(f)
+
     def read_results(self, output_folder, tasks):
         """Read the evaluation results from directory.
 
@@ -147,6 +162,9 @@ class MTEBEvalRunner(AbsEvalRunner):
         )
         output_folder = self.eval_args.output_dir
 
+        # per-task settings must not leak into the next task, so fall back to these when a task has none
+        default_instruction = self.retriever.get_instruction()
+
         for task in tasks:
             task_name = task.metadata.name
             task_type = task.metadata.type
@@ -156,15 +174,16 @@ class MTEBEvalRunner(AbsEvalRunner):
             if self.eval_args.use_special_instructions:
                 try:
                     instruction = get_task_def_by_task_name_and_type(task_name, task_type)
-                    self.retriever.set_instruction(instruction)
-                except:
-                    logger.info(f"No instruction found for {task_name}")
+                except Exception:
+                    logger.info(f"No instruction found for {task_name}, using the default instruction")
+                    instruction = default_instruction
+                self.retriever.set_instruction(instruction)
 
             if self.eval_args.examples_path is not None:
-                try:
-                    eg_pairs = json.load(open(os.path.join(self.eval_args.examples_path, task_name + '.json')))
-                except:
-                    logger.info(f"No examples found for {task_name}")
+                eg_pairs = self.load_task_examples(task_name)
+                if eg_pairs is None:
+                    logger.info(f"No examples found for {task_name}, using the default examples")
+                self.retriever.set_examples(eg_pairs)
 
             if task_type == 'Classification':
                 self.retriever.set_normalize_embeddings(False)
