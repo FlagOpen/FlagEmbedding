@@ -324,12 +324,40 @@ class EncoderOnlyEmbedderM3Model(AbsEmbedderModel):
             dense_vecs = torch.cat(all_dense_vecs, 0)
             if self.unified_finetuning:
                 sparse_vecs = torch.cat(all_sparse_vecs, 0)
-                colbert_vecs = torch.cat(all_colbert_vecs, 0)
+                # each sub-batch is padded to its own longest sequence, so the
+                # colbert vectors have different lengths and must be padded first
+                colbert_vecs = self._pad_and_cat_colbert_vecs(all_colbert_vecs)
 
         if self.unified_finetuning:
             return dense_vecs.contiguous(), sparse_vecs.contiguous(), colbert_vecs.contiguous()
         else:
             return dense_vecs.contiguous(), None, None
+
+    def _pad_and_cat_colbert_vecs(self, colbert_vecs_list: List[Tensor]) -> Tensor:
+        """Concatenate colbert vectors of sub-batches that were padded to different lengths.
+
+        The padded positions are filled with zero vectors, which is the same value
+        :meth:`_colbert_embedding` gives to padding tokens, and they are placed on the
+        tokenizer's padding side so that they line up with :meth:`_get_queries_attention_mask`.
+
+        Args:
+            colbert_vecs_list (List[torch.Tensor]): Colbert vectors of each sub-batch, shape (batch_size, seq_len - 1, dim).
+
+        Returns:
+            torch.Tensor: The concatenated colbert vectors.
+        """
+        _length = max(vecs.shape[1] for vecs in colbert_vecs_list)
+        padding_side = getattr(self.tokenizer, 'padding_side', 'right')
+        padded = []
+        for vecs in colbert_vecs_list:
+            pad_len = _length - vecs.shape[1]
+            if pad_len > 0:
+                if padding_side == 'right':
+                    vecs = F.pad(vecs, (0, 0, 0, pad_len), value=0)
+                else:
+                    vecs = F.pad(vecs, (0, 0, pad_len, 0), value=0)
+            padded.append(vecs)
+        return torch.cat(padded, dim=0)
 
     def _compute_similarity(self, q_reps, p_reps):
         """Computes the similarity between query and passage representations using inner product.
