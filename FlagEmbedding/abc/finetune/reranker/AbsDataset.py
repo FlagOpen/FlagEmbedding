@@ -194,6 +194,8 @@ class AbsRerankerCollator(DataCollatorWithPadding):
             teacher_scores = sum(teacher_scores, [])
 
         features = [f[0] for f in features]
+        # number of passages per query (the positive comes first in every group)
+        group_size = len(features[0]) if isinstance(features[0], list) else 1
         if isinstance(features[0], list):
             features = sum(features, [])
 
@@ -209,6 +211,7 @@ class AbsRerankerCollator(DataCollatorWithPadding):
         return {
             "pair": collated,
             "teacher_scores": teacher_scores,
+            "group_size": group_size,
         }
 
 class AbsLLMRerankerTrainDataset(AbsRerankerTrainDataset):
@@ -363,6 +366,8 @@ class AbsLLMRerankerCollator(DataCollatorForSeq2Seq):
             teacher_scores = sum(teacher_scores, [])
 
         features = [f[0] for f in features]
+        # number of passages per query (the positive comes first in every group)
+        group_size = len(features[0]) if isinstance(features[0], list) else 1
         if isinstance(features[0], list):
             features = sum(features, [])
 
@@ -404,4 +409,5 @@ class AbsLLMRerankerCollator(DataCollatorForSeq2Seq):
         return {
             "pair": collated,
             "teacher_scores": teacher_scores,
+            "group_size": group_size,
         }

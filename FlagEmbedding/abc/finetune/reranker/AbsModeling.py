@@ -65,25 +65,33 @@ class AbsRerankerModel(ABC, nn.Module):
         """
         pass
 
-    def forward(self, pair: Union[Dict[str, Tensor], List[Dict[str, Tensor]]] = None, teacher_scores: Optional[Tensor] = None):
+    def forward(
+        self,
+        pair: Union[Dict[str, Tensor], List[Dict[str, Tensor]]] = None,
+        teacher_scores: Optional[Tensor] = None,
+        group_size: Optional[int] = None,
+    ):
         """The computation performed at every call.
 
         Args:
             pair (Union[Dict[str, Tensor], List[Dict[str, Tensor]]], optional): The query-document pair. Defaults to ``None``.
             teacher_scores (Optional[Tensor], optional): Teacher scores of knowledge distillation. Defaults to None.
+            group_size (Optional[int], optional): Number of passages per query (positive first). Set by the collator.
+                If ``None``, the batch is assumed to hold :attr:`train_batch_size` queries. Defaults to ``None``.
 
         Returns:
             RerankerOutput: Output of reranker model.
         """
         ranker_logits = self.encode(pair) # (batch_size * num, dim)
+        batch_size = self.get_batch_size(ranker_logits.size(0), group_size)
         if teacher_scores is not None:
             teacher_scores = torch.Tensor(teacher_scores)
-            teacher_targets = teacher_scores.view(self.train_batch_size, -1)
+            teacher_targets = teacher_scores.view(batch_size, -1)
             teacher_targets = torch.softmax(teacher_targets.detach(), dim=-1)
 
         if self.training:
-            grouped_logits = ranker_logits.view(self.train_batch_size, -1)
-            target = torch.zeros(self.train_batch_size, device=grouped_logits.device, dtype=torch.long)
+            grouped_logits = ranker_logits.view(batch_size, -1)
+            target = torch.zeros(batch_size, device=grouped_logits.device, dtype=torch.long)
             loss = self.compute_loss(grouped_logits, target)
             if teacher_scores is not None:
                 teacher_targets = teacher_targets.to(grouped_logits.device)
@@ -97,6 +105,28 @@ class AbsRerankerModel(ABC, nn.Module):
             loss=loss,
             scores=ranker_logits,
         )
+
+    def get_batch_size(self, num_scores: int, group_size: Optional[int] = None) -> int:
+        """Get the number of queries in the current batch.
+
+        The last batch of an epoch can hold fewer than :attr:`train_batch_size` queries
+        (e.g. when ``dataloader_drop_last`` is off), so the number of queries is derived
+        from the actual number of scores whenever the group size is known.
+
+        Args:
+            num_scores (int): Number of query-passage scores in the batch.
+            group_size (Optional[int], optional): Number of passages per query. Defaults to ``None``.
+
+        Returns:
+            int: Number of queries in the batch.
+        """
+        if group_size is None:
+            return self.train_batch_size
+        if group_size <= 0 or num_scores % group_size != 0:
+            raise ValueError(
+                f"Got {num_scores} scores, which cannot be split into groups of {group_size} passages."
+            )
+        return num_scores // group_size
 
     def compute_loss(self, scores, target):
         """Compute the loss.
