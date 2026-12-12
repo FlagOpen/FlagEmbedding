@@ -42,6 +42,10 @@ def has_answer(answers, text, tokenizer) -> bool:
     for answer in answers:
         answer = _normalize(answer)
         answer = tokenizer.tokenize(answer, uncased=True)
+        if not answer:
+            # A blank alias tokenizes to an empty list, which would match
+            # a zero-length slice of any passage and count as a hit.
+            continue
         for i in range(0, len(text) - len(answer) + 1):
             if answer == text[i: i + len(answer)]:
                 return True
