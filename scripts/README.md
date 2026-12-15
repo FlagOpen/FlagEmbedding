@@ -25,7 +25,7 @@ python hn_mine.py \
 --embedder_name_or_path BAAI/bge-base-en-v1.5
 ```
 
-- **`input_file`**: json data for finetuning. This script will retrieve top-k documents for each query, and random sample negatives from the top-k documents (not including the positive documents).
+- **`input_file`**: JSONL records with a query, positive passages (`pos`), and optional existing negatives (`neg`). Either passage field accepts a list of strings or a single string for one passage. The miner samples negatives from the retrieved top-k documents after excluding the query's positive passages, and writes passage lists suitable for fine-tuning.
 - **`output_file`**: path to save JSON data with mined hard negatives for finetuning
 - **`negative_number`**: the number of sampled negatives
 - **`range_for_sampling`**: where to sample negative. For example, `2-100` means sampling `negative_number` negatives from top2-top200 documents. **You can set larger value to reduce the difficulty of negatives (e.g., set it `60-300` to sample negatives from top60-300 passages)**

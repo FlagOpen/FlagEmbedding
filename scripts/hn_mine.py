@@ -9,6 +9,7 @@ import faiss
 from transformers import HfArgumentParser
 from FlagEmbedding import FlagAutoModel
 from FlagEmbedding.abc.inference import AbsEmbedder
+from FlagEmbedding.utils.mining import parse_mining_record
 
 
 @dataclass
@@ -147,13 +148,14 @@ def find_knn_neg(
     corpus = []
     queries = []
     train_data = []
-    for line in open(input_file):
-        line = json.loads(line.strip())
-        train_data.append(line)
-        corpus.extend(line['pos'])
-        if 'neg' in line:
-            corpus.extend(line['neg'])
-        queries.append(line['query'])
+    with open(input_file, encoding="utf-8") as source:
+        for line in source:
+            record = parse_mining_record(line)
+            train_data.append(record)
+            corpus.extend(record['pos'])
+            if 'neg' in record:
+                corpus.extend(record['neg'])
+            queries.append(record['query'])
 
     if candidate_pool is not None:
         if not isinstance(candidate_pool, list):
@@ -191,7 +193,7 @@ def find_knn_neg(
             filtered_inx = random.sample(filtered_inx, negative_number)
         data['neg'] = [corpus[inx] for inx in filtered_inx]
 
-    with open(output_file, 'w') as f:
+    with open(output_file, 'w', encoding="utf-8") as f:
         for data in train_data:
             if len(data['neg']) < negative_number:
                 samples = random.sample(corpus, negative_number - len(data['neg']) + len(data['pos']))

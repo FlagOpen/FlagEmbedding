@@ -9,6 +9,7 @@ import faiss
 import numpy as np
 from FlagEmbedding import FlagAutoModel
 from FlagEmbedding.abc.inference import AbsEmbedder
+from FlagEmbedding.utils.mining import parse_mining_record
 from tqdm import tqdm
 from transformers import HfArgumentParser
 
@@ -183,7 +184,7 @@ def get_corpus_dict(file_path: str):
     corpus_dict = {}
     with open(file_path, "r", encoding="utf-8") as f:
         for line in f.readlines():
-            line = json.loads(line.strip())
+            line = parse_mining_record(line)
             if "text" in line.keys():
                 if "title" in line.keys():
                     # NOTE: use "{title} {text}" format
@@ -229,7 +230,7 @@ def find_knn_neg(
     pos_docids = set()
     with open(input_file, "r", encoding="utf-8") as f:
         for line in f.readlines():
-            line = json.loads(line.strip())
+            line = parse_mining_record(line)
             train_data.append(line)
             queries.append(line["query"])
             poses.append(line["pos"][0])
