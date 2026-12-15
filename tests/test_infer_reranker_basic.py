@@ -5,6 +5,8 @@ This test instantiates a lightweight reranker and calls compute_score on query/d
 to validate the forward pass.
 """
 
+from unittest.mock import patch
+
 import pytest
 import torch
 import numpy as np
@@ -15,7 +17,7 @@ def test_reranker_basic(device):
     """Test basic functionality of reranker."""
     # Load a lightweight reranker model
     model_name = "BAAI/bge-reranker-base"
-    model = FlagReranker(model_name, device=device)
+    model = FlagReranker(model_name, devices=device)
 
     # Test scoring a single query-document pair
     query = "What is the capital of France?"
@@ -23,7 +25,9 @@ def test_reranker_basic(device):
 
     # Get score
     pair = [(query, passage)]
-    scores = model.compute_score(pair)
+    with patch.object(model.model, "forward", wraps=model.model.forward) as forward:
+        scores = model.compute_score(pair)
+    forward.assert_called_once()
     score = scores[0]
 
     # Check score type and range
@@ -36,7 +40,7 @@ def test_reranker_batch(device):
     """Test batch scoring with reranker."""
     # Load a lightweight reranker model
     model_name = "BAAI/bge-reranker-base"
-    model = FlagReranker(model_name, device=device)
+    model = FlagReranker(model_name, devices=device)
 
     # Test batch scoring
     query = "What is the capital of France?"
@@ -50,7 +54,9 @@ def test_reranker_batch(device):
     pairs = [(query, passage) for passage in passages]
 
     # Get scores
-    scores = model.compute_score(pairs)
+    with patch.object(model.model, "forward", wraps=model.model.forward) as forward:
+        scores = model.compute_score(pairs, batch_size=2)
+    assert [call.kwargs["input_ids"].size(0) for call in forward.call_args_list] == [2, 1]
 
     # Check scores shape and type
     assert isinstance(scores, list)
