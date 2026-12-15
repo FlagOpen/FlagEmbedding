@@ -176,9 +176,11 @@ class BaseReranker(AbsReranker):
             except torch.cuda.OutOfMemoryError as e:
                 batch_size = batch_size * 3 // 4
 
-        all_scores = []
-        for start_index in tqdm(range(0, len(all_inputs_sorted), batch_size), desc="Compute Scores",
-                                disable=len(all_inputs_sorted) < batch_size):
+        # The successful batch-size probe already scored the first batch.
+        all_scores = scores.cpu().numpy().tolist()
+        batch_starts = range(0, len(all_inputs_sorted), batch_size)
+        for start_index in tqdm(batch_starts[1:], initial=1, total=len(batch_starts),
+                                desc="Compute Scores", disable=len(all_inputs_sorted) < batch_size):
             sentences_batch = all_inputs_sorted[start_index:start_index + batch_size]
             inputs = pad_with_compat(
                 self.tokenizer,
