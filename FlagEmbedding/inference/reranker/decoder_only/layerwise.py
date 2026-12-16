@@ -102,6 +102,7 @@ class LayerWiseLLMReranker(AbsReranker):
             **kwargs
         )
 
+        self.cache_dir = cache_dir
         self.cutoff_layers = cutoff_layers
         self.prompt = prompt
 
