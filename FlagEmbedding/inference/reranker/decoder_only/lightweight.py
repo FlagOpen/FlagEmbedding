@@ -148,11 +148,11 @@ class LightweightLLMReranker(AbsReranker):
         try:
             from .models.gemma_model import CostWiseGemmaForCausalLM
         except:
-            print('*') * 20
-            print('*') * 20
+            print('*' * 20)
+            print('*' * 20)
             print('error for load lightweight reranker, please install transformers==4.46.0')
-            print('*') * 20
-            print('*') * 20
+            print('*' * 20)
+            print('*' * 20)
             sys.exit()
 
         super().__init__(
@@ -184,7 +184,7 @@ class LightweightLLMReranker(AbsReranker):
 
         if use_bf16 is False and use_fp16 is False:
             warnings.warn("Due to model constraints, `use_bf16` and `use_fp16` cannot both be `False`. Here, `use_fp16` is set to `True` by default.", UserWarning)
-            use_fp16 = True
+            self.use_fp16 = True
 
         try:
             self.model = CostWiseGemmaForCausalLM.from_pretrained(
