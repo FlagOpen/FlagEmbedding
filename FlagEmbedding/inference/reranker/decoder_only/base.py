@@ -237,6 +237,7 @@ class BaseLLMReranker(AbsReranker):
             **kwargs
         )
 
+        self.cache_dir = cache_dir
         self.prompt = prompt
 
         self.tokenizer = AutoTokenizer.from_pretrained(
