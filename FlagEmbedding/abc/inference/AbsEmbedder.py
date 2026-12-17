@@ -141,9 +141,11 @@ class AbsEmbedder(ABC):
             else:
                 return [f"cuda:{devices}"]
         elif isinstance(devices, list):
-            if isinstance(devices[0], str):
+            if len(devices) == 0:
+                raise ValueError("devices should be a string or an integer or a list of strings or a list of integers.")
+            if all(isinstance(device, str) for device in devices):
                 return devices
-            elif isinstance(devices[0], int):
+            elif all(isinstance(device, int) and not isinstance(device, bool) for device in devices):
                 if hasattr(torch, "musa") and torch.musa.is_available():
                     return [f"musa:{device}" for device in devices]
                 else:
