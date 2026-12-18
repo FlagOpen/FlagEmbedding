@@ -271,16 +271,19 @@ class BaseLLMEmbedder(AbsEmbedder):
         all_embeddings = []
         for start_index in tqdm(range(0, len(sentences), batch_size), desc="Inference Embeddings",
                                 disable=len(sentences) < batch_size):
-            inputs_batch = all_inputs_sorted[start_index:start_index + batch_size]
-            inputs_batch = pad_with_compat(
-                self.tokenizer,
-                inputs_batch,
-                padding=True,
-                return_tensors='pt',
-                **kwargs
-            ).to(device)
-            last_hidden_state = self.model(**inputs_batch, return_dict=True).last_hidden_state
-            embeddings = last_token_pool(last_hidden_state, inputs_batch['attention_mask'])
+            # The batch size check above already ran the model on the first batch,
+            # so reuse its output instead of running the same batch again.
+            if start_index > 0:
+                inputs_batch = all_inputs_sorted[start_index:start_index + batch_size]
+                inputs_batch = pad_with_compat(
+                    self.tokenizer,
+                    inputs_batch,
+                    padding=True,
+                    return_tensors='pt',
+                    **kwargs
+                ).to(device)
+                last_hidden_state = self.model(**inputs_batch, return_dict=True).last_hidden_state
+                embeddings = last_token_pool(last_hidden_state, inputs_batch['attention_mask'])
             embeddings = self._truncate_embeddings(embeddings)
             if self.normalize_embeddings:
                 embeddings = torch.nn.functional.normalize(embeddings, dim=-1)

@@ -408,7 +408,8 @@ class M3Embedder(AbsEmbedder):
                     inputs_batch,
                     return_dense=return_dense,
                     return_sparse=return_sparse,
-                    return_colbert_vecs=return_colbert_vecs
+                    return_colbert_vecs=return_colbert_vecs,
+                    truncate_dim=self.truncate_dim
                 )
                 flag = True
             except RuntimeError as e:
@@ -420,21 +421,24 @@ class M3Embedder(AbsEmbedder):
         all_dense_embeddings, all_lexical_weights, all_colbert_vecs = [], [], []
         for start_index in tqdm(range(0, len(sentences), batch_size), desc="Inference Embeddings",
                                 disable=len(sentences) < batch_size):
-            inputs_batch = all_inputs_sorted[start_index:start_index + batch_size]
-            inputs_batch = pad_with_compat(
-                self.tokenizer,
-                inputs_batch,
-                padding=True,
-                return_tensors='pt',
-                **kwargs
-            ).to(device)
-            outputs = self.model(
-                inputs_batch,
-                return_dense=return_dense,
-                return_sparse=return_sparse,
-                return_colbert_vecs=return_colbert_vecs,
-                truncate_dim=self.truncate_dim
-            )
+            # The batch size check above already ran the model on the first batch,
+            # so reuse its output instead of running the same batch again.
+            if start_index > 0:
+                inputs_batch = all_inputs_sorted[start_index:start_index + batch_size]
+                inputs_batch = pad_with_compat(
+                    self.tokenizer,
+                    inputs_batch,
+                    padding=True,
+                    return_tensors='pt',
+                    **kwargs
+                ).to(device)
+                outputs = self.model(
+                    inputs_batch,
+                    return_dense=return_dense,
+                    return_sparse=return_sparse,
+                    return_colbert_vecs=return_colbert_vecs,
+                    truncate_dim=self.truncate_dim
+                )
 
             if return_dense:
                 all_dense_embeddings.append(self._convert_to_numpy(outputs['dense_vecs'], device=device))
