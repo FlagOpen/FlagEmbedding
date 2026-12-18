@@ -9,6 +9,7 @@ This directory contains tests for the FlagEmbedding library, including compatibi
 - `test_reranker_tokenizer_compat.py`: Tests reranker pair preparation across Transformers v4/v5, including the v5 removal of `prepare_for_model`.
 - `test_tokenizer_pad_compat.py`: Tests normalization of sorted per-example tokenized records before `tokenizer.pad`, including the local BGE reranker tokenizer when available.
 - `test_infer_embedder_basic.py`: Tests basic functionality of BGE embedder models with a small public checkpoint.
+- `test_infer_embedder_forward_calls.py`: Tests that the embedders run the model once per batch, reusing the batch size check's output for the first batch, using tiny random models (no downloads).
 - `test_infer_reranker_basic.py`: Tests basic functionality of reranker models.
 
 ## Running Tests
