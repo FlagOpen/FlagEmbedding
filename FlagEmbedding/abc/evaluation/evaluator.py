@@ -169,18 +169,24 @@ class AbsEvaluator:
             for _, split_queries in queries_dict.items():
                 all_queries.update(split_queries)
 
-            all_no_reranker_search_results = retriever(
-                corpus=corpus,
-                queries=all_queries,
-                corpus_embd_save_dir=corpus_embd_save_dir,
-                ignore_identical_ids=ignore_identical_ids,
-                **kwargs,
-            )
+            def retrieve(queries):
+                return retriever(
+                    corpus=corpus,
+                    queries=queries,
+                    corpus_embd_save_dir=corpus_embd_save_dir,
+                    ignore_identical_ids=ignore_identical_ids,
+                    **kwargs,
+                )
 
-            for split in splits:
-                split_queries = queries_dict[split]
+            shared_results = retrieve(all_queries)
+            for split, split_queries in queries_dict.items():
+                conflicting_queries = {
+                    qid: query for qid, query in split_queries.items() if query != all_queries[qid]
+                }
+                split_results = retrieve(conflicting_queries) if conflicting_queries else {}
                 no_reranker_search_results_dict[split] = {
-                    qid: all_no_reranker_search_results[qid] for qid in split_queries
+                    qid: split_results[qid] if qid in conflicting_queries else shared_results[qid]
+                    for qid in split_queries
                 }
                 split_no_reranker_search_results_save_path = os.path.join(
                     no_reranker_search_results_save_dir, save_name.format(split=split)
