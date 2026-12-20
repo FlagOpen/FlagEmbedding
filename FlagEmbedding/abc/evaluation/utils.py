@@ -36,6 +36,8 @@ def evaluate_mrr(
         )[0:k_max]
 
     for query_id in top_hits:
+        if query_id not in qrels:
+            continue
         query_relevant_docs = {
             doc_id for doc_id in qrels[query_id] if qrels[query_id][doc_id] > 0
         }
@@ -48,7 +50,7 @@ def evaluate_mrr(
             mrr[f"MRR@{k}"].append(rr)
 
     for k in k_values:
-        mrr[f"MRR@{k}"] = round(sum(mrr[f"MRR@{k}"]) / len(qrels), 5)
+        mrr[f"MRR@{k}"] = round(sum(mrr[f"MRR@{k}"]) / len(qrels), 5) if qrels else 0.0
     return mrr
 
 
