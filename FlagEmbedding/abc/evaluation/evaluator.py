@@ -293,7 +293,9 @@ class AbsEvaluator:
             "search_results": search_results,
         }
 
-        os.makedirs(os.path.dirname(output_path), exist_ok=True)
+        output_dir = os.path.dirname(output_path)
+        if output_dir:
+            os.makedirs(output_dir, exist_ok=True)
 
         with open(output_path, "w", encoding="utf-8") as f:
             json.dump(data, f, indent=4)
@@ -407,7 +409,9 @@ class AbsEvaluator:
             eval_results_dict (dict): Dictionary of the evaluation results.
             output_path (str): Output path to write the json file.
         """
-        os.makedirs(os.path.dirname(output_path), exist_ok=True)
+        output_dir = os.path.dirname(output_path)
+        if output_dir:
+            os.makedirs(output_dir, exist_ok=True)
 
         with open(output_path, 'w', encoding='utf-8') as f:
             json.dump(eval_results_dict, f, indent=4)
@@ -472,7 +476,9 @@ class AbsEvaluator:
             output_path (str): Path to write the output to.
             metrics (Union[List[str], str]): The metrics that will be written in the markdown file.
         """
-        os.makedirs(os.path.dirname(output_path), exist_ok=True)
+        output_dir = os.path.dirname(output_path)
+        if output_dir:
+            os.makedirs(output_dir, exist_ok=True)
 
         if isinstance(metrics, str):
             metrics = [metrics]
@@ -481,14 +487,21 @@ class AbsEvaluator:
             for metric in metrics:
                 f.write(f"## {metric}\n\n")
                 results_df = AbsEvaluator.get_results_df(metric, eval_results_dict)
-                max_index = dict(results_df.idxmax(axis=0))
+                max_index = {
+                    col: (
+                        results_df[col].idxmax()
+                        if results_df[col].notna().any()
+                        else None
+                    )
+                    for col in results_df.columns
+                }
                 splits = results_df.columns
                 f.write(f"| Model | Reranker | {' | '.join(splits)} |\n")
                 f.write(f"| :---- | :---- | {' | '.join([':---:' for _ in splits])} |\n")
                 for i, row in results_df.iterrows():
                     line = f"| {i[0]} | {i[1]} | "
                     for s, v in row.items():
-                        if v is None:
+                        if pd.isna(v):
                             line += "- | "
                         else:
                             if i != max_index[s]:
