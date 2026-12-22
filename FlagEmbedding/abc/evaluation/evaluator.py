@@ -211,10 +211,7 @@ class AbsEvaluator:
                 )
                 no_reranker_search_results_dict[split] = search_results
         retriever.stop_multi_process_pool()
-        eval_results_save_path = os.path.join(no_reranker_search_results_save_dir, 'EVAL', 'eval_results.json')
-        if not os.path.exists(eval_results_save_path) or self.overwrite or flag:
-            retriever_eval_results = self.evaluate_results(no_reranker_search_results_save_dir, k_values=k_values)
-            self.output_eval_results_to_json(retriever_eval_results, eval_results_save_path)
+        self._save_evaluation(no_reranker_search_results_save_dir, k_values, refresh=flag)
 
         # Reranking Stage
         if reranker is not None:
@@ -258,10 +255,26 @@ class AbsEvaluator:
                     dataset_name=dataset_name,
                 )
             reranker.stop_multi_process_pool()
-            eval_results_save_path = os.path.join(reranker_search_results_save_dir, 'EVAL', 'eval_results.json')
-            if not os.path.exists(eval_results_save_path) or self.overwrite or flag:
-                reranker_eval_results = self.evaluate_results(reranker_search_results_save_dir, k_values=k_values)
-                self.output_eval_results_to_json(reranker_eval_results, eval_results_save_path)
+            self._save_evaluation(reranker_search_results_save_dir, k_values, refresh=flag)
+
+    def _save_evaluation(self, search_results_save_dir: str, k_values: List[int], refresh: bool):
+        eval_results_path = os.path.join(search_results_save_dir, "EVAL", "eval_results.json")
+        if not (refresh or self.overwrite):
+            try:
+                with open(eval_results_path, encoding="utf-8") as f:
+                    cached_results = json.load(f)
+            except (FileNotFoundError, json.JSONDecodeError):
+                cached_results = {}
+            cutoffs = {str(k) for k in k_values}
+            if cached_results and all(
+                {metric.rsplit("_at_", 1)[1] for metric in scores if "_at_" in metric}
+                == cutoffs
+                for scores in cached_results.values()
+            ):
+                return
+
+        eval_results = self.evaluate_results(search_results_save_dir, k_values=k_values)
+        self.output_eval_results_to_json(eval_results, eval_results_path)
 
     @staticmethod
     def save_search_results(
