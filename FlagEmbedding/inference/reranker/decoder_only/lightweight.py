@@ -148,11 +148,11 @@ class LightweightLLMReranker(AbsReranker):
         try:
             from .models.gemma_model import CostWiseGemmaForCausalLM
         except:
-            print('*') * 20
-            print('*') * 20
+            print('*' * 20)
+            print('*' * 20)
             print('error for load lightweight reranker, please install transformers==4.46.0')
-            print('*') * 20
-            print('*') * 20
+            print('*' * 20)
+            print('*' * 20)
             sys.exit()
 
         super().__init__(
