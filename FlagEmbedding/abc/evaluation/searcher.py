@@ -143,7 +143,10 @@ class EvalDenseRetriever(EvalRetriever):
         torch.cuda.empty_cache()
 
         faiss_index = index(corpus_embeddings=corpus_emb)
-        all_scores, all_indices = search(query_embeddings=queries_emb, faiss_index=faiss_index, k=self.search_top_k)
+        search_top_k = self.search_top_k
+        if ignore_identical_ids and not corpus.keys().isdisjoint(queries):
+            search_top_k += 1
+        all_scores, all_indices = search(query_embeddings=queries_emb, faiss_index=faiss_index, k=search_top_k)
 
         results = {}
         for idx, (scores, indices) in enumerate(zip(all_scores, all_indices)):
@@ -153,6 +156,8 @@ class EvalDenseRetriever(EvalRetriever):
                     if ignore_identical_ids and corpus_ids[indice] == queries_ids[idx]:
                         continue
                     results[queries_ids[idx]][corpus_ids[indice]] = float(score)
+                    if len(results[queries_ids[idx]]) == self.search_top_k:
+                        break
 
         return results
 
