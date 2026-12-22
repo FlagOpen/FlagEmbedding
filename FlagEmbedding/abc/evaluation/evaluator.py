@@ -330,6 +330,8 @@ class AbsEvaluator:
         Returns:
             dict: The results of the metrics.
         """
+        # Each cutoff has a single accumulator per metric.
+        k_values = list(dict.fromkeys(k_values))
         ndcg, _map, recall, precision = evaluate_metrics(
             qrels=qrels,
             results=search_results,
