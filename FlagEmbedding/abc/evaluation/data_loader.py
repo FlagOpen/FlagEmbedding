@@ -248,7 +248,7 @@ class AbsEvalDataLoader(ABC):
 
             corpus = {}
             for e in corpus_data:
-                corpus[e['id']] = {'title': e.get('title', ""), 'text': e['text']}
+                corpus[e['id']] = {'title': e.get('title') or "", 'text': e['text']}
 
             return datasets.DatasetDict(corpus)
 
