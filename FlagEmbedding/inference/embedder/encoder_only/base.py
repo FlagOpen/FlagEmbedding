@@ -7,6 +7,7 @@ from transformers import AutoModel, AutoTokenizer
 
 from FlagEmbedding.abc.inference import AbsEmbedder
 from FlagEmbedding.utils.tokenizer_compat import pad_with_compat
+from FlagEmbedding.utils.transformers_compat import model_dtype_kwargs
 
 
 class BaseEmbedder(AbsEmbedder):
@@ -85,7 +86,7 @@ class BaseEmbedder(AbsEmbedder):
             model_name_or_path,
             trust_remote_code=trust_remote_code,
             cache_dir=cache_dir,
-            dtype=self.get_model_torch_dtype(),
+            **model_dtype_kwargs(self.get_model_torch_dtype()),
         )
 
     def encode_queries(

@@ -5,6 +5,11 @@ TF_VER = version.parse(getattr(transformers, "__version__", "0.0.0"))
 IS_TF_V5_OR_HIGHER = TF_VER >= version.parse("5.0.0")
 
 
+def model_dtype_kwargs(dtype):
+    """Transformers 4.56 renamed the from_pretrained argument torch_dtype to dtype."""
+    return {"dtype" if TF_VER >= version.parse("4.56.0") else "torch_dtype": dtype}
+
+
 # ------------- torch.fx availability -------------
 # v5 removed is_torch_fx_available. We emulate it via feature detection.
 def is_torch_fx_available():
