@@ -9,6 +9,8 @@ from FlagEmbedding.abc.evaluation import AbsEvalDataLoader
 
 logger = logging.getLogger(__name__)
 
+_DOCDEV_URL = "https://msmarco-gkbqakfehxgtezgg.b01.azurefd.net/msmarcoranking/msmarco-docdev-{}.tsv.gz"
+
 
 class MSMARCOEvalDataLoader(AbsEvalDataLoader):
     """
@@ -133,7 +135,20 @@ class MSMARCOEvalDataLoader(AbsEvalDataLoader):
                 qrels_download_url = "https://trec.nist.gov/data/deep/2020qrels-pass.txt"
         else:
             if split == 'dev':
-                qrels_download_url = "https://msmarco.z22.web.core.windows.net/msmarcoranking/msmarco-docdev-qrels.tsv.gz"
+                os.makedirs(self.cache_dir, exist_ok=True)
+                path = self._download_gz_file(_DOCDEV_URL.format("qrels"), self.cache_dir)
+                qrels_dict = {}
+                with open(path, encoding="utf-8") as f:
+                    for line in f:
+                        qid, _, docid, rel = line.split()
+                        qrels_dict.setdefault(qid, {})[docid] = int(rel)
+                if save_dir is not None:
+                    os.makedirs(save_dir, exist_ok=True)
+                    with open(os.path.join(save_dir, "dev_qrels.jsonl"), "w", encoding="utf-8") as f:
+                        for qid, judgments in qrels_dict.items():
+                            for docid, rel in judgments.items():
+                                f.write(json.dumps({"qid": qid, "docid": docid, "relevance": rel}) + "\n")
+                return datasets.DatasetDict(qrels_dict)
             elif split == 'dl19':
                 qrels_download_url = "https://trec.nist.gov/data/deep/2019qrels-docs.txt"
             else:
@@ -222,7 +237,8 @@ class MSMARCOEvalDataLoader(AbsEvalDataLoader):
                 )['queries']
                 queries_save_path = None
             else:
-                queries_download_url = "https://msmarco.z22.web.core.windows.net/msmarcoranking/msmarco-docdev-qrels.tsv.gz"
+                os.makedirs(self.cache_dir, exist_ok=True)
+                queries_download_url = _DOCDEV_URL.format("queries")
                 queries_save_path = self._download_gz_file(queries_download_url, self.cache_dir)
         else:
             year = split.replace("dl", "")
