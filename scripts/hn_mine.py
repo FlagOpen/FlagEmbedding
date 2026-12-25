@@ -2,7 +2,7 @@ import json
 import random
 import numpy as np
 from tqdm import tqdm
-from typing import Optional
+from typing import Optional, Sequence, Union
 from dataclasses import dataclass, field
 
 import faiss
@@ -140,10 +140,24 @@ def find_knn_neg(
     input_file: str,
     output_file: str,
     candidate_pool: Optional[str] = None,
-    sample_range: str = "10-210",
+    sample_range: Union[str, Sequence[int]] = (10, 210),
     negative_number: int = 15,
     use_gpu: bool = False
 ):
+    """Mine negatives from zero-based ranks [start, end), given a pair or 'start-end'."""
+    if isinstance(sample_range, str):
+        try:
+            sample_range = tuple(map(int, sample_range.split("-")))
+        except ValueError as exc:
+            raise ValueError("sample_range must be 'start-end'") from exc
+    if not isinstance(sample_range, Sequence) or len(sample_range) != 2 or not all(
+        isinstance(bound, int) and not isinstance(bound, bool) for bound in sample_range
+    ):
+        raise ValueError("sample_range must contain two integer bounds")
+    start, end = sample_range
+    if not 0 <= start < end:
+        raise ValueError("sample_range must satisfy 0 <= start < end")
+
     corpus = []
     queries = []
     train_data = []
@@ -175,12 +189,12 @@ def find_knn_neg(
 
     print('create index and search------------------')
     index = create_index(p_vecs, use_gpu=use_gpu)
-    _, all_inxs = batch_search(index, q_vecs, topk=sample_range[-1])
+    _, all_inxs = batch_search(index, q_vecs, topk=end)
     assert len(all_inxs) == len(train_data)
 
     for i, data in enumerate(train_data):
         query = data['query']
-        inxs = all_inxs[i][sample_range[0]:sample_range[1]]
+        inxs = all_inxs[i][start:end]
         filtered_inx = []
         for inx in inxs:
             if inx == -1: break
