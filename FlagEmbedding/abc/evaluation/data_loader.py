@@ -1,12 +1,17 @@
 """
 Adapted from https://github.com/AIR-Bench/AIR-Bench/blob/0.1.0/air_benchmark/evaluation_utils/data_loader.py
 """
-import os
+import gzip
 import logging
-import datasets
+import os
+import shutil
 import subprocess
+import tempfile
+import zlib
 from abc import ABC, abstractmethod
 from typing import List, Optional, Union
+
+import datasets
 
 logger = logging.getLogger(__name__)
 
@@ -316,12 +321,13 @@ class AbsEvalDataLoader(ABC):
             queries = {e['id']: e['text'] for e in queries_data}
             return datasets.DatasetDict(queries)
 
-    def _download_file(self, download_url: str, save_dir: str):
+    def _download_file(self, download_url: str, save_dir: str, *, raise_on_error: bool = False):
         """Download file from provided URL.
 
         Args:
             download_url (str): Source URL of the file.
             save_dir (str): Path to the directory to save the zip file.
+            raise_on_error (bool): Reject incomplete downloads even if wget wrote a nonempty file.
 
         Raises:
             FileNotFoundError
@@ -339,6 +345,8 @@ class AbsEvalDataLoader(ABC):
         try:
             subprocess.run(cmd, check=True)
         except subprocess.CalledProcessError as e:
+            if raise_on_error:
+                raise FileNotFoundError(f"Failed to download file from {download_url} to {save_path}") from e
             logger.warning(e.output)
 
         if not os.path.exists(save_path) or os.path.getsize(save_path) == 0:
@@ -379,16 +387,33 @@ class AbsEvalDataLoader(ABC):
         Returns:
             str: The path to the file after unzip.
         """
-        gz_file_path = self._download_file(download_url, save_dir)
-        cmd = ["gzip", "-d", gz_file_path]
-        try:
-            subprocess.run(cmd, check=True)
-        except subprocess.CalledProcessError as e:
-            logger.warning(e.output)
+        archive_name = download_url.rsplit("/", 1)[-1]
+        filename, suffix = os.path.splitext(archive_name)
+        if suffix != ".gz":
+            raise FileNotFoundError(f"Failed to unzip file {archive_name}")
+        file_path = os.path.join(save_dir, filename)
+        if not self.force_redownload and os.path.isfile(file_path) and os.path.getsize(file_path):
+            return file_path
 
-        file_path = gz_file_path.replace(".gz", "")
-        if not os.path.exists(file_path) or self._get_fpath_size(file_path) == 0:
-            raise FileNotFoundError(f"Failed to unzip file {gz_file_path}")
+        # Publish only a complete extraction, keeping the previous cache on failure.
+        os.makedirs(save_dir, exist_ok=True)
+        with tempfile.TemporaryDirectory(dir=save_dir) as tmp_dir:
+            cached_archive = os.path.join(save_dir, archive_name)
+            if not self.force_redownload and os.path.isfile(cached_archive) and os.path.getsize(cached_archive):
+                gz_file_path = cached_archive
+            else:
+                gz_file_path = self._download_file(download_url, tmp_dir, raise_on_error=True)
+            temp_path = os.path.join(tmp_dir, "extracted")
+            try:
+                with gzip.open(gz_file_path, "rb") as src, open(temp_path, "wb") as dst:
+                    shutil.copyfileobj(src, dst)
+            except (gzip.BadGzipFile, EOFError, zlib.error) as exc:
+                raise FileNotFoundError(f"Failed to unzip file {gz_file_path}") from exc
+            if not os.path.getsize(temp_path):
+                raise FileNotFoundError(f"Failed to unzip file {gz_file_path}")
+            os.replace(temp_path, file_path)
+            if os.path.isfile(cached_archive):
+                os.remove(cached_archive)
 
         return file_path
 
