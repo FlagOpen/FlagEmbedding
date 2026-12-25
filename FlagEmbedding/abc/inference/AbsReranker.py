@@ -208,8 +208,11 @@ class AbsReranker(ABC):
             sentence_pairs (Union[List[Tuple[str, str]], Tuple[str, str]]): Input sentence pairs to compute.
 
         Returns:
-            numpy.ndarray: scores of all the sentence pairs.
+            list or numpy.ndarray: Scores for the sentence pairs. An empty batch returns an empty list.
         """
+        if isinstance(sentence_pairs, list) and not sentence_pairs:
+            return []
+
         if isinstance(sentence_pairs[0], str):
             sentence_pairs = [sentence_pairs]
         sentence_pairs = self.get_detailed_inputs(sentence_pairs)
