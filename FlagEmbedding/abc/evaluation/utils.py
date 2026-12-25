@@ -212,6 +212,8 @@ def search(
         query_embeddings = np.load(load_path)
 
     query_size = len(query_embeddings)
+    if query_size == 0:
+        return np.empty((0, k), dtype=np.float32), np.empty((0, k), dtype=np.int64)
 
     all_scores = []
     all_indices = []
