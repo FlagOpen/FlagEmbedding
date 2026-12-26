@@ -2,7 +2,8 @@
 
 import pytest
 import torch
-from safetensors.torch import load_file, save_file
+from huggingface_hub import save_torch_state_dict
+from safetensors.torch import load_file
 from tokenizers import Tokenizer
 from tokenizers.models import WordLevel
 from transformers import (
@@ -27,8 +28,12 @@ def trainer(tmp_path):
         unk_token="[UNK]",
     )
     config = BertConfig(
-        vocab_size=8, hidden_size=8, intermediate_size=16,
-        num_hidden_layers=1, num_attention_heads=2, num_labels=1,
+        vocab_size=8,
+        hidden_size=8,
+        intermediate_size=16,
+        num_hidden_layers=1,
+        num_attention_heads=2,
+        num_labels=1,
     )
     return EncoderOnlyRerankerTrainer(
         model=CrossEncoderModel(BertForSequenceClassification(config), tokenizer=tokenizer),
@@ -37,20 +42,22 @@ def trainer(tmp_path):
     )
 
 
-@pytest.mark.parametrize("legacy_names", [False, True])
-def test_resume_restores_saved_reranker_weights(trainer, tmp_path, legacy_names):
+@pytest.mark.parametrize("layout", ["native", "legacy", "legacy_sharded"])
+def test_resume_restores_saved_reranker_weights(trainer, tmp_path, layout):
     with torch.no_grad():
         trainer.model.model.bert.embeddings.LayerNorm.bias.fill_(0.25)
     trainer.save_model()
-    if legacy_names:
+    if layout != "native":
         # Some Transformers versions save legacy keys after from_pretrained().
-        path = tmp_path / "model.safetensors"
-        weights = load_file(str(path))
-        weights = {
-            key.replace("LayerNorm.weight", "LayerNorm.gamma").replace("LayerNorm.bias", "LayerNorm.beta"): value
-            for key, value in weights.items()
-        }
-        save_file(weights, str(path), metadata={"format": "pt"})
+        legacy = {}
+        for key, tensor in load_file(str(tmp_path / "model.safetensors")).items():
+            name = key.replace("LayerNorm.weight", "LayerNorm.gamma").replace("LayerNorm.bias", "LayerNorm.beta")
+            legacy[name] = tensor.clone()
+        sharded = layout == "legacy_sharded"
+        save_torch_state_dict(legacy, tmp_path, max_shard_size="1KB" if sharded else "1MB")
+        if sharded:
+            assert (tmp_path / "model.safetensors.index.json").is_file()
+            assert not (tmp_path / "model.safetensors").exists()
     expected = {k: v.clone() for k, v in trainer.model.state_dict().items()}
     with torch.no_grad():
         for param in trainer.model.parameters():
@@ -71,3 +78,12 @@ def test_resume_respects_explicit_model(trainer):
     trainer._load_from_checkpoint(trainer.args.output_dir, model=target)
 
     assert torch.equal(target.classifier.weight, trainer.model.model.classifier.weight)
+
+
+def test_resume_reports_missing_classifier_weight(trainer, tmp_path):
+    weights = trainer.model.model.state_dict()
+    del weights["classifier.weight"]
+    save_torch_state_dict(weights, tmp_path)
+
+    with pytest.raises(RuntimeError, match="classifier.weight"):
+        trainer._load_from_checkpoint(str(tmp_path))
