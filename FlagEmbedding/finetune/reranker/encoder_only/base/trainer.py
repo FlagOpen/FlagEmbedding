@@ -1,6 +1,7 @@
 import os
 import torch
 import logging
+from functools import partial
 from typing import Optional
 
 from FlagEmbedding.abc.finetune.reranker import AbsRerankerTrainer
@@ -21,7 +22,13 @@ class EncoderOnlyRerankerTrainer(AbsRerankerTrainer):
         # CrossEncoderModel.save_pretrained writes the underlying classifier's
         # state dict without the wrapper's "model." prefix.
         classifier = self.model.model
-        hook = classifier.register_load_state_dict_pre_hook(self._restore_layer_norm_keys)
+        if hasattr(classifier, "register_load_state_dict_pre_hook"):
+            hook = classifier.register_load_state_dict_pre_hook(self._restore_layer_norm_keys)
+        else:
+            # Before PyTorch 2.5 the pre-hook is registered without the module argument.
+            hook = classifier._register_load_state_dict_pre_hook(
+                partial(self._restore_layer_norm_keys, classifier)
+            )
         self._resume_aliases = {}
         try:
             return super()._load_from_checkpoint(resume_from_checkpoint, model=classifier)

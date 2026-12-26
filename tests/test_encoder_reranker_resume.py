@@ -2,8 +2,6 @@
 
 import pytest
 import torch
-from huggingface_hub import save_torch_state_dict
-from safetensors.torch import load_file
 from tokenizers import Tokenizer
 from tokenizers.models import WordLevel
 from transformers import (
@@ -46,17 +44,22 @@ def trainer(tmp_path):
 def test_resume_restores_saved_reranker_weights(trainer, tmp_path, layout):
     with torch.no_grad():
         trainer.model.model.bert.embeddings.LayerNorm.bias.fill_(0.25)
-    trainer.save_model()
-    if layout != "native":
+    if layout == "native":
+        trainer.save_model()
+    else:
         # Some Transformers versions save legacy keys after from_pretrained().
         legacy = {}
-        for key, tensor in load_file(str(tmp_path / "model.safetensors")).items():
-            name = key.replace("LayerNorm.weight", "LayerNorm.gamma").replace("LayerNorm.bias", "LayerNorm.beta")
-            legacy[name] = tensor.clone()
+        for key, tensor in trainer.model.model.state_dict().items():
+            name = key.replace("LayerNorm.weight", "LayerNorm.gamma")
+            name = name.replace("LayerNorm.bias", "LayerNorm.beta")
+            legacy[name] = tensor
         sharded = layout == "legacy_sharded"
-        save_torch_state_dict(legacy, tmp_path, max_shard_size="1KB" if sharded else "1MB")
+        trainer.model.model.save_pretrained(
+            tmp_path, state_dict=legacy, max_shard_size="1KB" if sharded else "1MB"
+        )
         if sharded:
-            assert (tmp_path / "model.safetensors.index.json").is_file()
+            index = tmp_path / "model.safetensors.index.json"
+            assert "bert.embeddings.LayerNorm.beta" in index.read_text()
             assert not (tmp_path / "model.safetensors").exists()
     expected = {k: v.clone() for k, v in trainer.model.state_dict().items()}
     with torch.no_grad():
@@ -83,7 +86,7 @@ def test_resume_respects_explicit_model(trainer):
 def test_resume_reports_missing_classifier_weight(trainer, tmp_path):
     weights = trainer.model.model.state_dict()
     del weights["classifier.weight"]
-    save_torch_state_dict(weights, tmp_path)
+    trainer.model.model.save_pretrained(tmp_path, state_dict=weights)
 
     with pytest.raises(RuntimeError, match="classifier.weight"):
         trainer._load_from_checkpoint(str(tmp_path))
