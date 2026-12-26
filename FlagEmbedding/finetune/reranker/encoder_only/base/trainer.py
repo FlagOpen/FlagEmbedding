@@ -4,14 +4,42 @@ import logging
 from typing import Optional
 
 from FlagEmbedding.abc.finetune.reranker import AbsRerankerTrainer
+from .modeling import CrossEncoderModel
 
 logger = logging.getLogger(__name__)
+
+
+def _restore_layer_norm_keys(module, state_dict, prefix, *args):
+    # Some Transformers versions export LayerNorm parameters as gamma/beta.
+    # Trainer uses load_state_dict directly, bypassing from_pretrained's conversion.
+    for name, layer in module.named_modules():
+        if not isinstance(layer, torch.nn.LayerNorm):
+            continue
+        for old, new in (("gamma", "weight"), ("beta", "bias")):
+            source = f"{prefix}{name}.{old}"
+            target = f"{prefix}{name}.{new}"
+            if source in state_dict and target not in state_dict and getattr(layer, new) is not None:
+                state_dict[target] = state_dict.pop(source)
 
 
 class EncoderOnlyRerankerTrainer(AbsRerankerTrainer):
     """
     Trainer class for encoder only base reranker models.
     """
+
+    def _load_from_checkpoint(self, resume_from_checkpoint, model=None):
+        if model is not None or not isinstance(self.model, CrossEncoderModel):
+            return super()._load_from_checkpoint(resume_from_checkpoint, model=model)
+
+        # CrossEncoderModel.save_pretrained writes the underlying classifier's
+        # state dict without the wrapper's "model." prefix.
+        classifier = self.model.model
+        hook = classifier.register_load_state_dict_pre_hook(_restore_layer_norm_keys)
+        try:
+            return super()._load_from_checkpoint(resume_from_checkpoint, model=classifier)
+        finally:
+            hook.remove()
+
     def _save(self, output_dir: Optional[str] = None, state_dict=None):
         """Save the model to directory.
 
