@@ -46,6 +46,7 @@ class EncoderOnlyEmbedderM3Runner(AbsEmbedderRunner):
         colbert_dim: int = -1,
         cache_dir: str = None,
         torch_dtype: Optional[torch.dtype] = None,
+        initialize_missing_projections: bool = True,
     ):
         """Get the model.
 
@@ -56,6 +57,8 @@ class EncoderOnlyEmbedderM3Runner(AbsEmbedderRunner):
             colbert_dim (int, optional): Colbert dim to set. Defaults to ``-1``.
             cache_dir (str, optional): HF cache dir to store the model. Defaults to ``None``.
             torch_dtype (Optional[torch.dtype], optional): Torch dtype used when loading model weights. Defaults to ``None``.
+            initialize_missing_projections (bool): Initialize absent projections for training.
+                Inference leaves them unset so it cannot produce scores from random weights.
 
         Returns:
             dict: A dictionary containing the model, colbert linear and sparse linear.
@@ -74,32 +77,24 @@ class EncoderOnlyEmbedderM3Runner(AbsEmbedderRunner):
             trust_remote_code=trust_remote_code,
             dtype=torch_dtype,
         )
-        colbert_linear = torch.nn.Linear(
-            in_features=model.config.hidden_size,
-            out_features=model.config.hidden_size if colbert_dim <= 0 else colbert_dim,
-            dtype=torch_dtype,
-        )
-        sparse_linear = torch.nn.Linear(
-            in_features=model.config.hidden_size,
-            out_features=1,
-            dtype=torch_dtype,
-        )
 
-        colbert_model_path = os.path.join(model_name_or_path, 'colbert_linear.pt')
-        sparse_model_path = os.path.join(model_name_or_path, 'sparse_linear.pt')
-        if os.path.exists(colbert_model_path) and os.path.exists(sparse_model_path):
-            logger.info('loading existing colbert_linear and sparse_linear---------')
-            colbert_state_dict = torch.load(colbert_model_path, map_location='cpu', weights_only=True)
-            sparse_state_dict = torch.load(sparse_model_path, map_location='cpu', weights_only=True)
-            colbert_linear.load_state_dict(colbert_state_dict)
-            sparse_linear.load_state_dict(sparse_state_dict)
-        else:
-            logger.info('The parameters of colbert_linear and sparse linear is new initialize. Make sure the model is loaded for training, not inferencing')
+        def load_projection(filename: str, out_features: int) -> Optional[torch.nn.Linear]:
+            path = os.path.join(model_name_or_path, filename)
+            exists = os.path.isfile(path)
+            if not exists and not initialize_missing_projections:
+                return None
+            layer = torch.nn.Linear(model.config.hidden_size, out_features, dtype=torch_dtype)
+            if exists:
+                layer.load_state_dict(torch.load(path, map_location='cpu', weights_only=True))
+            else:
+                logger.info("Initializing missing %s for training", filename)
+            return layer
 
+        colbert_size = model.config.hidden_size if colbert_dim <= 0 else colbert_dim
         return {
             'model': model,
-            'colbert_linear': colbert_linear,
-            'sparse_linear': sparse_linear
+            'colbert_linear': load_projection('colbert_linear.pt', colbert_size),
+            'sparse_linear': load_projection('sparse_linear.pt', 1),
         }
 
     def load_tokenizer_and_model(self) -> Tuple[PreTrainedTokenizer, AbsEmbedderModel]:
