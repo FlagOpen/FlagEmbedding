@@ -1,5 +1,7 @@
 """Offline regression tests for partially copied BGE-M3 checkpoints."""
 
+from unittest.mock import Mock
+
 import pytest
 import torch
 from tokenizers import Tokenizer
@@ -62,6 +64,71 @@ def test_missing_projections_fail_before_worker_dispatch(checkpoint, monkeypatch
         model.encode_corpus(["chair"], return_colbert_vecs=True)
     with pytest.raises(ValueError, match="sparse_linear.pt"):
         model.compute_score([("chair", "chair")])
+
+
+def test_reused_pool_checks_projections_before_enqueueing(checkpoint):
+    model = BGEM3FlagModel(str(checkpoint), devices=["cpu"], use_fp16=False)
+    queue = Mock()
+    queue.put.side_effect = AssertionError("dispatched a request that would kill the worker")
+    pool = {"processes": [object()], "input": queue, "output": queue}
+
+    with pytest.raises(ValueError, match="sparse_linear.pt"):
+        model.encode_multi_process(["chair"], pool, return_sparse=True)
+    with pytest.raises(ValueError, match="colbert_linear.pt"):
+        model.encode_multi_process(["chair"], pool, return_colbert_vecs=True)
+    with pytest.raises(ValueError, match="sparse_linear.pt"):
+        model.compute_score_multi_process([("chair", "chair")], pool)
+
+
+@pytest.mark.parametrize("devices", [["cpu"], ["cpu", "cpu"]])
+def test_empty_scores_need_no_weights_or_workers(checkpoint, devices, monkeypatch):
+    model = BGEM3FlagModel(str(checkpoint), devices=devices, use_fp16=False)
+    monkeypatch.setattr(model, "start_multi_process_pool", lambda *args: pytest.fail("launched workers"))
+    assert model.compute_score([]) == []
+    assert model.compute_score_multi_process([], pool={}) == []
+
+
+@pytest.mark.parametrize("saved", [None, "sparse", "colbert"])
+def test_export_only_available_projections(checkpoint, saved):
+    state = save_projection(checkpoint, saved) if saved else None
+    model = BGEM3FlagModel(str(checkpoint), devices=["cpu"], use_fp16=False)
+    destination = checkpoint / "export"
+    destination.mkdir()
+    # An older export in this directory must not supply a missing projection.
+    for name in ("sparse", "colbert"):
+        if name != saved:
+            save_projection(destination, name)
+    model.model.save(destination)
+    model.tokenizer.save_pretrained(destination)
+
+    restored = BGEM3FlagModel(str(destination), devices=["cpu"], use_fp16=False)
+    for name in ("sparse", "colbert"):
+        layer = getattr(restored.model, f"{name}_linear")
+        if name == saved:
+            torch.testing.assert_close(layer.state_dict(), state, atol=0, rtol=0)
+        else:
+            assert layer is None
+    assert restored.encode(["chair"])["dense_vecs"].shape == (1, 8)
+
+
+def test_low_level_encode_requires_both_projections(checkpoint):
+    save_projection(checkpoint, "sparse")
+    model = BGEM3FlagModel(str(checkpoint), devices=["cpu"], use_fp16=False)
+    inputs = model.tokenizer(["chair"], return_tensors="pt")
+    with pytest.raises(ValueError, match="colbert_linear.pt"):
+        model.model.encode(inputs)
+
+
+@pytest.mark.parametrize("saved", ["sparse", "colbert"])
+def test_training_preserves_saved_projection_and_dtype(checkpoint, saved):
+    state = save_projection(checkpoint, saved)
+    parts = EncoderOnlyEmbedderM3Runner.get_model(str(checkpoint), torch_dtype=torch.float16)
+    assert next(parts["model"].parameters()).dtype == torch.float16
+    for name in ("sparse", "colbert"):
+        layer = parts[f"{name}_linear"]
+        assert layer.weight.dtype == torch.float16
+        if name == saved:
+            torch.testing.assert_close(layer.state_dict(), {k: v.half() for k, v in state.items()})
 
 
 def test_dense_only_checkpoint_can_encode_and_start_training(checkpoint):

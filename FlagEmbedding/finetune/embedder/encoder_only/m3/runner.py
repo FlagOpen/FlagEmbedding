@@ -12,6 +12,7 @@ from FlagEmbedding.abc.finetune.embedder import (
     AbsEmbedderRunner, AbsEmbedderModel,
     AbsEmbedderDataArguments, EmbedderTrainerCallbackForDataRefresh
 )
+from FlagEmbedding.utils.transformers_compat import TF_VER
 from .modeling import EncoderOnlyEmbedderM3Model
 from .trainer import EncoderOnlyEmbedderM3Trainer
 from .arguments import EncoderOnlyEmbedderM3ModelArguments, EncoderOnlyEmbedderM3TrainingArguments
@@ -71,11 +72,13 @@ class EncoderOnlyEmbedderM3Runner(AbsEmbedderRunner):
                 ignore_patterns=['flax_model.msgpack', 'rust_model.ot', 'tf_model.h5']
             )
 
+        # Before Transformers 4.56, dtype would be forwarded to the model constructor.
+        dtype_key = "dtype" if TF_VER.release >= (4, 56) else "torch_dtype"
         model = AutoModel.from_pretrained(
             model_name_or_path,
             cache_dir=cache_folder,
             trust_remote_code=trust_remote_code,
-            dtype=torch_dtype,
+            **{dtype_key: torch_dtype},
         )
 
         def load_projection(filename: str, out_features: int) -> Optional[torch.nn.Linear]:

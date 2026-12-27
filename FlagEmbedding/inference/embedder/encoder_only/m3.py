@@ -314,6 +314,20 @@ class M3Embedder(AbsEmbedder):
             **kwargs
         )
 
+    def encode_multi_process(
+        self,
+        sentences: List[str],
+        pool: Dict[Literal["input", "output", "processes"], Any],
+        **kwargs
+    ):
+        # Callers can reuse a pool directly, bypassing encode(). A worker exception
+        # would leave the caller waiting for a result that will never be queued.
+        self.model.check_projections(
+            return_sparse=kwargs.get("return_sparse", False),
+            return_colbert_vecs=kwargs.get("return_colbert_vecs", False),
+        )
+        return super().encode_multi_process(sentences, pool, **kwargs)
+
     @torch.no_grad()
     def encode_single_device(
         self,
@@ -525,6 +539,8 @@ class M3Embedder(AbsEmbedder):
         if max_query_length is None: max_query_length = self.query_max_length
         if max_passage_length is None: max_passage_length = self.passage_max_length
 
+        if not sentence_pairs:
+            return []
         # compute_score returns scores for all three modes, even for zero ensemble weights.
         self.model.check_projections(return_sparse=True, return_colbert_vecs=True)
         if len(self.target_devices) == 1:
@@ -558,6 +574,9 @@ class M3Embedder(AbsEmbedder):
         pool: Dict[Literal["input", "output", "processes"], Any],
         **kwargs
     ):
+        if not sentence_pairs:
+            return []
+        self.model.check_projections(return_sparse=True, return_colbert_vecs=True)
         chunk_size = math.ceil(len(sentence_pairs) / len(pool["processes"]))
 
         input_queue = pool["input"]
