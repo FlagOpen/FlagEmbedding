@@ -4,7 +4,7 @@ Ref: https://github.com/facebookresearch/contriever
 import regex
 import unicodedata
 from functools import partial
-from typing import List, Union
+from typing import Iterator, List, Union
 
 
 class SimpleTokenizer:
@@ -50,16 +50,12 @@ def has_answer(answers, text, tokenizer) -> bool:
 
 def check_answer(example, tokenizer) -> List[bool]:
     """Search through all the top docs to see if they have any of the answers."""
-    answers = example['answers']
-    ctxs = example['ctxs']
+    return list(_iter_answer_hits(example, tokenizer))
 
-    hits = []
-    for i, text in enumerate(ctxs):
-        if text is None:  # cannot find the document for some reason
-            hits.append(False)
-            continue
-        hits.append(has_answer(answers, text, tokenizer))
-    return hits
+
+def _iter_answer_hits(example, tokenizer) -> Iterator[bool]:
+    for text in example['ctxs']:
+        yield text is not None and has_answer(example['answers'], text, tokenizer)
 
 
 def evaluate_qa_recall(ctxs, answers, k_values: Union[int, List[int]]=100):
@@ -73,7 +69,7 @@ def evaluate_qa_recall(ctxs, answers, k_values: Union[int, List[int]]=100):
             'ctxs': _ctxs,
         })
     tokenizer = SimpleTokenizer()
-    get_score_partial = partial(check_answer, tokenizer=tokenizer)
+    get_score_partial = partial(_iter_answer_hits, tokenizer=tokenizer)
 
     scores = map(get_score_partial, data)
 
