@@ -103,6 +103,7 @@ class M3Embedder(AbsEmbedder):
                 colbert_dim=colbert_dim,
                 cache_dir=cache_dir,
                 torch_dtype=self.get_model_torch_dtype(),
+                initialize_missing_projections=False,
             ),
             tokenizer=self.tokenizer,
             sentence_pooling_method=pooling_method,
@@ -289,6 +290,9 @@ class M3Embedder(AbsEmbedder):
             return_sparse (Optional[bool], optional): If True, compute and return sparce embedding. Defaults to :data:`None`.
             return_colbert_vecs (Optional[bool], optional): If True, compute and return cobert vectors. Defaults to :data:`None`.
 
+        Raises:
+            ValueError: A requested sparse or ColBERT projection is missing from the checkpoint.
+
         Returns:
             Dict[Literal["dense_vecs", "lexical_weights", "colbert_vecs"], Union[np.ndarray, List[Dict[str, float]], List[np.ndarray]]
         """
@@ -298,6 +302,8 @@ class M3Embedder(AbsEmbedder):
         if return_sparse is None: return_sparse = self.return_sparse
         if return_colbert_vecs is None: return_colbert_vecs = self.return_colbert_vecs
 
+        # Report missing weights to the caller before dispatching to worker processes.
+        self.model.check_projections(return_sparse, return_colbert_vecs)
         return super().encode(
             sentences,
             batch_size=batch_size,
@@ -307,6 +313,20 @@ class M3Embedder(AbsEmbedder):
             return_colbert_vecs=return_colbert_vecs,
             **kwargs
         )
+
+    def encode_multi_process(
+        self,
+        sentences: List[str],
+        pool: Dict[Literal["input", "output", "processes"], Any],
+        **kwargs
+    ):
+        # Callers can reuse a pool directly, bypassing encode(). A worker exception
+        # would leave the caller waiting for a result that will never be queued.
+        self.model.check_projections(
+            return_sparse=kwargs.get("return_sparse", False),
+            return_colbert_vecs=kwargs.get("return_colbert_vecs", False),
+        )
+        return super().encode_multi_process(sentences, pool, **kwargs)
 
     @torch.no_grad()
     def encode_single_device(
@@ -509,6 +529,9 @@ class M3Embedder(AbsEmbedder):
             max_passage_length (Optional[int], optional): _description_. Defaults to None.
             weights_for_different_modes (Optional[List[float]], optional): _description_. Defaults to None.
 
+        Raises:
+            ValueError: The checkpoint lacks either projection. All score modes are returned, even for zero weights.
+
         Returns:
             Dict[Literal["colbert", "sparse", "dense", "sparse+dense", "colbert+sparse+dense"], List[float]]
         """
@@ -516,6 +539,10 @@ class M3Embedder(AbsEmbedder):
         if max_query_length is None: max_query_length = self.query_max_length
         if max_passage_length is None: max_passage_length = self.passage_max_length
 
+        if not sentence_pairs:
+            return []
+        # compute_score returns scores for all three modes, even for zero ensemble weights.
+        self.model.check_projections(return_sparse=True, return_colbert_vecs=True)
         if len(self.target_devices) == 1:
             return self.compute_score_single_device(
                 sentence_pairs,
@@ -547,6 +574,9 @@ class M3Embedder(AbsEmbedder):
         pool: Dict[Literal["input", "output", "processes"], Any],
         **kwargs
     ):
+        if not sentence_pairs:
+            return []
+        self.model.check_projections(return_sparse=True, return_colbert_vecs=True)
         chunk_size = math.ceil(len(sentence_pairs) / len(pool["processes"]))
 
         input_queue = pool["input"]

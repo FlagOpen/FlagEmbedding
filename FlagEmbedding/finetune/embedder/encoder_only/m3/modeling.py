@@ -515,16 +515,40 @@ class EncoderOnlyEmbedderM3Model(AbsEmbedderModel):
         self.model.save_pretrained(output_dir, state_dict=_trans_state_dict(self.model.state_dict()))
 
         if self.unified_finetuning:
-            torch.save(_trans_state_dict(self.colbert_linear.state_dict()),
-                       os.path.join(output_dir, 'colbert_linear.pt'))
-            torch.save(_trans_state_dict(self.sparse_linear.state_dict()),
-                       os.path.join(output_dir, 'sparse_linear.pt'))
+            for filename, layer in (
+                ("colbert_linear.pt", self.colbert_linear),
+                ("sparse_linear.pt", self.sparse_linear),
+            ):
+                path = os.path.join(output_dir, filename)
+                if layer is not None:
+                    torch.save(_trans_state_dict(layer.state_dict()), path)
+                elif os.path.lexists(path):
+                    # Never inherit a missing projection from a previous export.
+                    os.remove(path)
 
 
 class EncoderOnlyEmbedderM3ModelForInference(EncoderOnlyEmbedderM3Model):
     """
     Inference class of M3 model.
     """
+    def check_projections(self, return_sparse: bool, return_colbert_vecs: bool) -> None:
+        missing = []
+        if return_sparse and self.sparse_linear is None:
+            missing.append("sparse_linear.pt")
+        if return_colbert_vecs and self.colbert_linear is None:
+            missing.append("colbert_linear.pt")
+        if missing:
+            raise ValueError(
+                f"Missing BGE-M3 projection weights: {', '.join(missing)}. "
+                "Restore the files from the same checkpoint or request only available outputs with M3Embedder.encode()."
+            )
+
+    def encode(self, features):
+        # The inherited training API returns all three representations in unified mode.
+        if features is not None and self.unified_finetuning:
+            self.check_projections(return_sparse=True, return_colbert_vecs=True)
+        return super().encode(features)
+
     def forward(self,
                 text_input: Dict[str, Tensor] = None,
                 return_dense: bool = True,
@@ -549,6 +573,8 @@ class EncoderOnlyEmbedderM3ModelForInference(EncoderOnlyEmbedderM3Model):
             dict: A dictionary containing the three types of embeddings.
         """
         assert return_dense or return_sparse or return_colbert_vecs, 'Must choose one or more from `return_colbert_vecs`, `return_sparse`, `return_dense` to set `True`!'
+
+        self.check_projections(return_sparse, return_colbert_vecs)
 
         # this is for sparse embedding computation: using optimization suggestion from 
         # issue #1364: https://github.com/FlagOpen/FlagEmbedding/issues/1364
