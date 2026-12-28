@@ -15,7 +15,7 @@ A classic example: using both embedding retrieval and the BM25 algorithm.
 Now, you can try to use BGE-M3, which supports both embedding and sparse retrieval. 
 This allows you to obtain token weights (similar to the BM25) without any additional cost when generate dense embeddings.
 To use hybrid retrieval, you can refer to [Vespa](https://github.com/vespa-engine/pyvespa/blob/master/docs/sphinx/source/examples/mother-of-all-embedding-models-cloud.ipynb
-) and [Milvus](https://github.com/milvus-io/pymilvus/blob/master/examples/hello_hybrid_sparse_dense.py).
+) and [Milvus](https://github.com/milvus-io/pymilvus/blob/master/examples/hybrid_search.py).
 
 - As cross-encoder models, re-ranker demonstrates higher accuracy than bi-encoder embedding model. 
 Utilizing the re-ranking model (e.g., [bge-reranker](https://github.com/FlagOpen/FlagEmbedding/tree/master/examples/inference/reranker#2-normal-reranker), [bge-reranker-v2](https://github.com/FlagOpen/FlagEmbedding/tree/master/examples/inference/reranker#3-llm-based-reranker)) after retrieval can further filter the selected text.
@@ -32,7 +32,7 @@ Utilizing the re-ranking model (e.g., [bge-reranker](https://github.com/FlagOpen
   
   </details>
 - 2024/3/20: **Thanks Milvus team!** Now you can use hybrid retrieval of bge-m3 in Milvus: [pymilvus/examples
-/hello_hybrid_sparse_dense.py](https://github.com/milvus-io/pymilvus/blob/master/examples/hello_hybrid_sparse_dense.py).
+/hybrid_search.py](https://github.com/milvus-io/pymilvus/blob/master/examples/hybrid_search.py).
 - 2024/3/8: **Thanks for the [experimental results](https://towardsdatascience.com/openai-vs-open-source-multilingual-embedding-models-e5ccb7c90f05) from @[Yannael](https://huggingface.co/Yannael). In this benchmark, BGE-M3 achieves top performance in both English and other languages, surpassing models such as OpenAI.**
 - 2024/3/2: Release unified fine-tuning [example](https://github.com/FlagOpen/FlagEmbedding/tree/master/examples/finetune/embedder#2-bge-m3) and [data](https://huggingface.co/datasets/Shitao/bge-m3-data) 
 - 2024/2/6: We release the [MLDR](https://huggingface.co/datasets/Shitao/MLDR) (a long document retrieval dataset covering 13 languages) and [evaluation pipeline](https://github.com/FlagOpen/FlagEmbedding/tree/master/research/C_MTEB/MLDR). 
@@ -76,7 +76,7 @@ For embedding retrieval, you can employ the BGE-M3 model using the same approach
 The only difference is that the BGE-M3 model no longer requires adding instructions to the queries. 
 
 For hybrid retrieval, you can use [Vespa](https://github.com/vespa-engine/pyvespa/blob/master/docs/sphinx/source/examples/mother-of-all-embedding-models-cloud.ipynb
-) and [Milvus](https://github.com/milvus-io/pymilvus/blob/master/examples/hello_hybrid_sparse_dense.py).
+) and [Milvus](https://github.com/milvus-io/pymilvus/blob/master/examples/hybrid_search.py).
 
 
 **3. How to fine-tune bge-M3 model?**
@@ -130,7 +130,7 @@ print(similarity)
 # [[0.6265, 0.3477], [0.3499, 0.678 ]]
 ```
 You also can use sentence-transformers and huggingface transformers to generate dense embeddings.
-Refer to [baai_general_embedding](https://github.com/FlagOpen/FlagEmbedding/tree/master/FlagEmbedding/baai_general_embedding#usage) for details.
+Refer to [baai_general_embedding](https://github.com/FlagOpen/FlagEmbedding/tree/master/research/baai_general_embedding#usage) for details.
 
 
 - Sparse Embedding (Lexical Weight)
@@ -212,7 +212,7 @@ print(model.compute_score(sentence_pairs,
 
 ## Evaluation  
 
-We provide the evaluation script for [MKQA](https://github.com/FlagOpen/FlagEmbedding/tree/master/C_MTEB/MKQA) and [MLDR](https://github.com/FlagOpen/FlagEmbedding/tree/master/C_MTEB/MLDR)
+We provide the evaluation script for [MKQA](https://github.com/FlagOpen/FlagEmbedding/tree/master/research/C_MTEB/MKQA) and [MLDR](https://github.com/FlagOpen/FlagEmbedding/tree/master/research/C_MTEB/MLDR)
 
 
 ### Benchmarks from the open-source community
@@ -245,7 +245,7 @@ We provide the evaluation script for [MKQA](https://github.com/FlagOpen/FlagEmbe
 
 - Comparison with BM25  
 
-We utilized Pyserini to implement BM25, and the test results can be reproduced by this [script](https://github.com/FlagOpen/FlagEmbedding/tree/master/C_MTEB/MLDR#bm25-baseline).
+We utilized Pyserini to implement BM25, and the test results can be reproduced by this [script](https://github.com/FlagOpen/FlagEmbedding/tree/master/research/C_MTEB/MLDR#bm25-baseline).
 We tested BM25 using two different tokenizers: 
 one using Lucene Analyzer and the other using the same tokenizer as M3 (i.e., the tokenizer of xlm-roberta). 
 The results indicate that BM25 remains a competitive baseline, 
