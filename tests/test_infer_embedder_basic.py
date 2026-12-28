@@ -4,6 +4,9 @@ Test basic functionality of BGE embedder models with Transformers v5.
 This test loads a small/public BGE checkpoint and runs a single encode on toy strings,
 verifying that the shape/dtype are correct and that cosine similarity is sane.
 """
+import os
+import weakref
+
 import pytest
 import torch
 import numpy as np
@@ -64,3 +67,23 @@ def test_bge_embedder_batch(device):
     
     # Check that embeddings have reasonable values
     assert not np.isnan(embeddings).any()
+
+
+@pytest.mark.parametrize("convert_to_numpy", [False, True])
+def test_unnormalized_cls_releases_previous_batches(convert_to_numpy):
+    model = FlagModel(
+        os.environ.get("FLAGEMBEDDING_ENCODER_MODEL", "BAAI/bge-base-en-v1.5"),
+        devices="cpu", use_fp16=False, normalize_embeddings=False,
+    )
+    live_storages = weakref.WeakSet()
+    counts = []
+
+    def track_hidden_states(module, args, output):
+        live_storages.add(output.last_hidden_state.untyped_storage())
+        counts.append(len(live_storages))
+
+    with model.model.register_forward_hook(track_hidden_states):
+        model.encode(["one", "two", "three", "four"], batch_size=1, convert_to_numpy=convert_to_numpy)
+
+    # During a forward pass the previous batch can still be in scope.
+    assert max(counts) <= 2

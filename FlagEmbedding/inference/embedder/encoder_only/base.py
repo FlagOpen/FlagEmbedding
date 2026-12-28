@@ -265,6 +265,10 @@ class BaseEmbedder(AbsEmbedder):
             embeddings = self._truncate_embeddings(embeddings)
             if self.normalize_embeddings:
                 embeddings = torch.nn.functional.normalize(embeddings, dim=-1)
+            elif self.pooling_method == 'cls' and (not convert_to_numpy or embeddings.device.type == 'cpu'):
+                # The CLS view keeps all token states alive across batches.
+                # Converting to NumPy on an accelerator already copies to CPU.
+                embeddings = embeddings.clone()
             embeddings = cast(torch.Tensor, embeddings)
 
             if convert_to_numpy:
