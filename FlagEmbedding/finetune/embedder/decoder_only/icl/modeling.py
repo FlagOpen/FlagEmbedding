@@ -50,6 +50,7 @@ class BiDecoderOnlyEmbedderICLModel(AbsEmbedderModel):
             use_mrl=use_mrl,
             mrl_dims=mrl_dims,
         )
+        self.config = self.model.config
         self.sentence_pooling_method = sentence_pooling_method
         self.normalize_embeddings = normalize_embeddings
         self.cross_entropy = torch.nn.CrossEntropyLoss(reduction='mean')
