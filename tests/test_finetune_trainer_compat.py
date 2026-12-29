@@ -3,10 +3,13 @@
 from pathlib import Path
 
 import torch
-from transformers import Trainer, TrainingArguments
+from transformers import MistralConfig, Trainer, TrainingArguments
 
 from FlagEmbedding.finetune.embedder.decoder_only.base.trainer import (
     DecoderOnlyEmbedderTrainer,
+)
+from FlagEmbedding.finetune.embedder.decoder_only.icl.modeling import (
+    BiDecoderOnlyEmbedderICLModel,
 )
 from FlagEmbedding.finetune.embedder.decoder_only.icl.trainer import (
     DecoderOnlyEmbedderICLTrainer,
@@ -58,6 +61,16 @@ def training_args(tmp_path):
         output_dir=str(tmp_path / "output"),
         report_to=[],
     )
+
+
+def test_icl_embedder_exposes_base_model_config():
+    base_model = torch.nn.Module()
+    base_model.config = MistralConfig(hidden_size=128)
+    embedder = BiDecoderOnlyEmbedderICLModel(base_model)
+
+    # Transformers reads model.config.hidden_size to size DeepSpeed buckets.
+    assert embedder.config is base_model.config
+    assert embedder.config.hidden_size == 128
 
 
 def test_processing_class_and_legacy_tokenizer_are_accepted(tmp_path):
