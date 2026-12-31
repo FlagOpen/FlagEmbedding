@@ -351,19 +351,19 @@ class M3Embedder(AbsEmbedder):
             sentences = [sentences]
             input_was_string = True
 
-        def _process_token_weights(token_weights: np.ndarray, input_ids: list):
-            # conver to dict
-            result = defaultdict(int)
+        if return_sparse:
             unused_tokens = set()
             for _token in ['cls_token', 'eos_token', 'pad_token', 'unk_token']:
                 if _token in self.tokenizer.special_tokens_map:
                     _token_id = self.tokenizer.convert_tokens_to_ids(self.tokenizer.special_tokens_map[_token])
                     unused_tokens.add(_token_id)
-            # token_weights = np.ceil(token_weights * 100)
-            for w, idx in zip(token_weights, input_ids):
-                if idx not in unused_tokens and w > 0:
+
+        def _process_token_weights(token_weights: np.ndarray, input_ids: np.ndarray):
+            result = defaultdict(int)
+            positive = token_weights > 0
+            for w, idx in zip(token_weights[positive], input_ids[positive].tolist()):
+                if idx not in unused_tokens:
                     idx = str(idx)
-                    # w = int(w)
                     if w > result[idx]:
                         result[idx] = w
             return result
@@ -427,7 +427,11 @@ class M3Embedder(AbsEmbedder):
                 padding=True,
                 return_tensors='pt',
                 **kwargs
-            ).to(device)
+            )
+            if return_sparse:
+                # Keep the padded IDs on the host before BatchEncoding.to replaces them.
+                cpu_input_ids = inputs_batch['input_ids']
+            inputs_batch = inputs_batch.to(device)
             outputs = self.model(
                 inputs_batch,
                 return_dense=return_dense,
@@ -445,7 +449,7 @@ class M3Embedder(AbsEmbedder):
                     list(map(
                         _process_token_weights, 
                         self._convert_to_numpy(token_weights, device=device),
-                        self._convert_to_numpy(inputs_batch['input_ids'], device=device).tolist()
+                        self._convert_to_numpy(cpu_input_ids, device=device)
                 )))
 
             if return_colbert_vecs:
