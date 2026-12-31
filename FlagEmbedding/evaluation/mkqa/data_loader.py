@@ -2,6 +2,7 @@ import os
 import json
 import logging
 import datasets
+from contextlib import nullcontext
 from tqdm import tqdm
 from typing import List, Optional
 
@@ -101,32 +102,28 @@ class MKQAEvalDataLoader(AbsEvalDataLoader):
             download_mode=self.hf_download_mode
         )["corpus"]
 
+        corpus_dict = {}
         if save_dir is not None:
             os.makedirs(save_dir, exist_ok=True)
             save_path = os.path.join(save_dir, "corpus.jsonl")
-            corpus_dict = {}
-            with open(save_path, "w", encoding="utf-8") as f:
-                for data in tqdm(corpus, desc="Loading and Saving corpus"):
-                    docid, title, text = str(data["_id"]), normalize_text(data["title"]).lower(), normalize_text(data["text"]).lower()
-                    _data = {
-                        "id": docid,
-                        "title": title,
-                        "text": text
-                    }
-                    corpus_dict[docid] = {
-                        "title": title,
-                        "text": text
-                    }
-                    f.write(json.dumps(_data, ensure_ascii=False) + "\n")
-            logging.info(f"{self.eval_name} corpus saved to {save_path}")
+            output = open(save_path, "w", encoding="utf-8")
         else:
-            corpus_dict = {}
-            for data in tqdm(corpus, desc="Loading corpus"):
-                docid, title, text = str(data["_id"]), normalize_text(data["title"]), normalize_text(data["text"])
-                corpus_dict[docid] = {
-                    "title": title,
-                    "text": text
+            output = nullcontext()
+
+        with output as f:
+            desc = "Loading and Saving corpus" if f is not None else "Loading corpus"
+            for data in tqdm(corpus, desc=desc):
+                docid = str(data["_id"])
+                doc = {
+                    "title": normalize_text(data["title"]).lower(),
+                    "text": normalize_text(data["text"]).lower(),
                 }
+                corpus_dict[docid] = doc
+                if f is not None:
+                    f.write(json.dumps({"id": docid, **doc}, ensure_ascii=False) + "\n")
+
+        if save_dir is not None:
+            logging.info(f"{self.eval_name} corpus saved to {save_path}")
         return datasets.DatasetDict(corpus_dict)
 
     def _load_remote_qrels(
