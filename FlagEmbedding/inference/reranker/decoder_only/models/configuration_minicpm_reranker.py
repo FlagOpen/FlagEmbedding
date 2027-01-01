@@ -27,6 +27,34 @@ logger = logging.get_logger(__name__)
 
 MINICPM_PRETRAINED_CONFIG_ARCHIVE_MAP = {}
 
+
+def _normalize_minicpm_rope_scaling(rope_scaling, rope_theta):
+    """Convert supported Transformers RoPE dictionaries to the legacy schema.
+
+    Transformers 5 adds ``rope_type`` and ``rope_theta`` and serializes the
+    dictionary as ``rope_parameters``. Do not mutate the caller's dictionary.
+    """
+    if rope_scaling is None:
+        return None, rope_theta
+    if not isinstance(rope_scaling, dict) or set(rope_scaling) - {
+        "type", "rope_type", "factor", "rope_theta"
+    }:
+        raise ValueError(f"Unsupported MiniCPM rope_scaling: {rope_scaling}")
+    legacy_type = rope_scaling.get("type")
+    rope_type = rope_scaling.get("rope_type", legacy_type)
+    if legacy_type is not None and legacy_type != rope_type:
+        raise ValueError("Conflicting MiniCPM RoPE type and rope_type")
+    rope_theta = rope_scaling.get("rope_theta", rope_theta)
+    if rope_type == "default" and "factor" not in rope_scaling:
+        return None, rope_theta
+    if rope_type not in ("linear", "dynamic"):
+        raise ValueError(f"Unsupported MiniCPM RoPE type: {rope_type}")
+    factor = rope_scaling.get("factor")
+    if not isinstance(factor, float) or not factor > 1.0:
+        raise ValueError(f"MiniCPM RoPE factor must be a float > 1, got {factor}")
+    return {"type": rope_type, "factor": factor}, rope_theta
+
+
 class LayerWiseMiniCPMConfig(PretrainedConfig):
     r"""
     This is the configuration class to store the configuration of a [`MiniCPMModel`]. It is used to instantiate an MiniCPM
@@ -160,9 +188,12 @@ class LayerWiseMiniCPMConfig(PretrainedConfig):
         self.rms_norm_eps = rms_norm_eps
         self.pretraining_tp = pretraining_tp
         self.use_cache = use_cache
-        self.rope_theta = rope_theta
-        self.rope_scaling = rope_scaling
-        self._rope_scaling_validation()
+        rope_parameters = kwargs.pop("rope_parameters", None)
+        if rope_scaling is None:
+            rope_scaling = rope_parameters
+        self.rope_scaling, self.rope_theta = _normalize_minicpm_rope_scaling(
+            rope_scaling, rope_theta
+        )
         self.attention_bias = attention_bias
         self.attention_dropout = attention_dropout
         self.scale_emb = scale_emb
@@ -178,6 +209,7 @@ class LayerWiseMiniCPMConfig(PretrainedConfig):
             bos_token_id=bos_token_id,
             eos_token_id=eos_token_id,
             tie_word_embeddings=tie_word_embeddings,
+            rope_theta=self.rope_theta,
             **kwargs,
         )
         try:
@@ -185,24 +217,3 @@ class LayerWiseMiniCPMConfig(PretrainedConfig):
             self._attn_implementation = "flash_attention_2"
         except:
             pass
-
-    def _rope_scaling_validation(self):
-        """
-        Validate the `rope_scaling` configuration.
-        """
-        if self.rope_scaling is None:
-            return
-
-        if not isinstance(self.rope_scaling, dict) or len(self.rope_scaling) != 2:
-            raise ValueError(
-                "`rope_scaling` must be a dictionary with with two fields, `type` and `factor`, "
-                f"got {self.rope_scaling}"
-            )
-        rope_scaling_type = self.rope_scaling.get("type", None)
-        rope_scaling_factor = self.rope_scaling.get("factor", None)
-        if rope_scaling_type is None or rope_scaling_type not in ["linear", "dynamic"]:
-            raise ValueError(
-                f"`rope_scaling`'s type field must be one of ['linear', 'dynamic'], got {rope_scaling_type}"
-            )
-        if rope_scaling_factor is None or not isinstance(rope_scaling_factor, float) or rope_scaling_factor <= 1.0:
-            raise ValueError(f"`rope_scaling`'s factor field must be a float > 1, got {rope_scaling_factor}")
