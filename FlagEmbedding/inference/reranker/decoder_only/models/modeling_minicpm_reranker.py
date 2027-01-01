@@ -339,15 +339,16 @@ class MiniCPMAttention(nn.Module):
         self._init_rope()
 
     def _init_rope(self):
-        if self.config.rope_scaling is None:
+        rope_scaling = self.config.rope_scaling or {}
+        scaling_type = rope_scaling.get("rope_type", rope_scaling.get("type", "default"))
+        if scaling_type == "default":
             self.rotary_emb = MiniCPMRotaryEmbedding(
                 self.head_dim,
                 max_position_embeddings=self.max_position_embeddings,
                 base=self.rope_theta,
             )
         else:
-            scaling_type = self.config.rope_scaling["type"]
-            scaling_factor = self.config.rope_scaling["factor"]
+            scaling_factor = rope_scaling["factor"]
             if scaling_type == "linear":
                 self.rotary_emb = MiniCPMLinearScalingRotaryEmbedding(
                     self.head_dim,
